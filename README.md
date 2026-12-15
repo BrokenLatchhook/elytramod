@@ -1,33 +1,77 @@
+<div align="center">
+
+<img src="icon.png" alt="Elytra Cruise" width="160" height="160">
+
 # Elytra Cruise
 
-A client-side Fabric mod for Minecraft that flies your elytra for you. Plan a route on Xaero's World Map and the mod handles takeoff, cruising and landing.
+**Plan a route on the map. Let your elytra do the rest.**
 
-## Features
+A client-side Fabric mod that flies your elytra for you — takeoff, cruise and landing — along routes you draw on Xaero's World Map.
 
-- **Cruise panel:** press Q to open it. The Cruise Y slider sets cruising height from 100 to 700 (default 320).
-- **Flight plans:** with Xaero's World Map open, tap 1 to add a waypoint or hold 1 and move the pointer to draw a path. The first point is the start and the last is the landing spot. 2 undoes, 3 clears, 4 saves, 5 cycles through saved plans, 6 flies.
-- **Saved plans** are stored per dimension under `config/elytra-cruise-plans`.
-- **Automatic landing:** the planner searches for a safe landing site on dry land or in still water, and climbs to a safer height when the path needs it.
-- **Emergency landing:** when elytra durability reaches 40 during a flight, the mod lands and blocks a new launch.
-- **Debug view:** an overhead plot of the planner's search, showing rejected spots, good options, predicted paths, the target and the player.
+[![Release](https://img.shields.io/github/v/release/BrokenLatchhook/elytramod?style=for-the-badge&color=8a5cf6&label=release)](https://github.com/BrokenLatchhook/elytramod/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/BrokenLatchhook/elytramod/total?style=for-the-badge&color=22c55e)](https://github.com/BrokenLatchhook/elytramod/releases)
+![Minecraft](https://img.shields.io/badge/Minecraft-1.21.4%20%7C%2026.2%20%7C%2026.3-62b47a?style=for-the-badge)
+![Loader](https://img.shields.io/badge/Loader-Fabric-dbd0b4?style=for-the-badge)
+![Side](https://img.shields.io/badge/Side-Client-3b82f6?style=for-the-badge)
 
-## Requirements
+[Download](https://github.com/BrokenLatchhook/elytramod/releases/latest) · [Features](#-features) · [Controls](#-controls) · [Install](#-installation)
 
-- Minecraft 1.21.4, 26.2 or 26.3, with the matching build
-- Fabric Loader 0.16.0 or newer, and Fabric API
-- Java 21 (Java 25 for the 26.2 and 26.3 builds)
-- Xaero's World Map for flight plans (Xaero's Minimap is optional)
+</div>
 
-## Notes
+---
 
-Landing checks were tested with offline simulations, not live servers. A route can still fail in game because of speed, lag, unloaded chunks or moving mobs, so stay at the controls, especially when landing in water.
+## ✨ Features
 
-## Author
+| | |
+|---|---|
+| 🗺️ **Flight plans** | Click waypoints or draw a path straight on Xaero's World Map. |
+| 💾 **Saved plans** | Save, cycle and reuse routes, stored per dimension in `config/elytra-cruise-plans`. |
+| 🛬 **Automatic landing** | Searches for a safe spot on dry land or still water, and climbs when the path needs it. |
+| 🚨 **Emergency landing** | Lands when elytra durability hits 40 and blocks a new launch. |
+| 🎚️ **Cruise panel** | Press <kbd>Q</kbd> to set cruise height from 100 to 700 (default 320). |
+| 🔍 **Debug view** | Overhead plot of the planner's search: rejected spots, options, predicted paths and target. |
 
-BrokenLatchhook
+## 🎮 Controls
 
-Contact: broken@socialtap.social
+With Xaero's World Map open:
 
-## License
+| Key | Action |
+|:---:|---|
+| <kbd>1</kbd> | Tap to add a waypoint, hold and move to draw a path |
+| <kbd>2</kbd> | Undo |
+| <kbd>3</kbd> | Clear |
+| <kbd>4</kbd> | Save plan |
+| <kbd>5</kbd> | Cycle saved plans |
+| <kbd>6</kbd> | Fly |
+| <kbd>Q</kbd> | Open the cruise panel |
 
-All rights reserved. See [LICENSE.md](LICENSE.md).
+The first point is the start; the last is the landing spot.
+
+## 📦 Installation
+
+1. Install [Fabric Loader](https://fabricmc.net/use/) 0.16.0+ and [Fabric API](https://modrinth.com/mod/fabric-api).
+2. Install [Xaero's World Map](https://modrinth.com/mod/xaeros-world-map) (Xaero's Minimap is optional).
+3. Download the jar matching your Minecraft version from [Releases](https://github.com/BrokenLatchhook/elytramod/releases) and drop it in `mods/`.
+
+| Minecraft | Java |
+|:---:|:---:|
+| 1.21.4 | 21+ |
+| 26.2 / 26.3 | 25+ |
+
+## ⚠️ Notes
+
+Landing checks were tested with offline simulations, not live servers. A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
+
+## 🛠️ Building
+
+`build/build-1.21.4.sh` builds the 1.21.4 jar from `source/` using a Prism Launcher Fabric 1.21.4 instance. `source/scripts/modern.sh` ports and builds the 26.x versions.
+
+---
+
+<div align="center">
+
+Made by **BrokenLatchhook** · [broken@socialtap.social](mailto:broken@socialtap.social)
+
+All rights reserved — see [LICENSE.md](LICENSE.md).
+
+</div>

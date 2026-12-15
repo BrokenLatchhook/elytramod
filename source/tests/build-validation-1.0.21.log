@@ -1,0 +1,29 @@
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+[INFO] Finished after 768.11 ms.
+Camera interpolation at 30–240 FPS, pitch, yaw and camera override checks passed
+Retreat distances, angular acceleration and Airshow recovery passed
+All 150 bailout heights, near-touchdown and disabled checks passed
+Friend matching, retreat distance and disconnect conditions passed
+Landing exclusions, retry cap and cruise-only altitude recovery passed
+Early deployment, bounded retries and smooth aiming passed
+Initial attempt plus 3 retries, delivery and pane stops passed
+Variable timing bounds passed
+Turbo and selected-stack checks passed
+All 54 Quick Buy positions, missing and duplicate offers passed
+Chest, inventory placement and descent checks passed
+Riptide correction and refill targets passed
+Correction radius, airborne and trident cutoff passed
+Durability and Riptide checks passed
+ETA checks passed
+Steering, altitude, restock and menu checks passed
+Clearance, descent, mouse strokes, pauses and sensitivity checks passed
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+No errors detected in compressed data of cruise.jar.
+{"schemaVersion":1,"id":"cruise","version":"1.0.21","name":"Elytra Cruise","environment":"client","entrypoints":{"client":["cruise.Cruise"]},"mixins":["cruise.mixins.json"],"depends":{"minecraft":"1.21.4","fabricloader":">=0.16.0","fabric-api":"*","java":">=21"}}
+No errors detected in compressed data of modern/26.2/cruise.jar.
+{"schemaVersion": 1, "id": "cruise", "version": "1.0.21", "name": "Elytra Cruise", "environment": "client", "entrypoints": {"client": ["cruise.Cruise"]}, "mixins": ["cruise.mixins.json"], "depends": {"minecraft": "26.2", "fabricloader": ">=0.19.0", "fabric-api": "*", "java": ">=25"}}No errors detected in compressed data of modern/26.3/cruise.jar.
+{"schemaVersion": 1, "id": "cruise", "version": "1.0.21", "name": "Elytra Cruise", "environment": "client", "entrypoints": {"client": ["cruise.Cruise"]}, "mixins": ["cruise.mixins.json"], "depends": {"minecraft": "26.3", "fabricloader": ">=0.19.0", "fabric-api": "*", "java": ">=25"}}

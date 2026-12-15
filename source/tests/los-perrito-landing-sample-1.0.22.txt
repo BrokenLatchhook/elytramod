@@ -1,0 +1,53 @@
+mode=new stride=50 radius=5000 center=-753,-238 seconds=41
+LANDED                    7,376   36.180%
+LANDED_RETRY              1,499    7.353%
+LANDED_WATER             11,288   55.369%
+GROUND                        3    0.015%
+WATER                         9    0.044%
+HARD_LANDING                  0    0.000%
+CRASH                        14    0.069%
+RETREAT_TOUCHDOWN             3    0.015%
+RETREAT_CRASH                 1    0.005%
+RETREAT_BLOCKED               0    0.000%
+GAVE_UP                     191    0.937%
+NO_SITE                       0    0.000%
+EDGE                          3    0.015%
+TIMEOUT                       0    0.000%
+NO_DATA                  11,030    0.000%
+flare searches 1,900,041, answered from the exact memo 1,254,422
+flown 20,387  approaches 23,240  retreats 3,048  landings that held through a trigger 3,519 (of which landed 3,464)
+last retreat reason per landing:
+  LANDED_RETRY      Collision ahead in pull-out, clear retreat                1,099
+  LANDED_RETRY      Collision ahead in dive, clear retreat                    204
+  LANDED_WATER      Collision ahead in dive, clear retreat                    174
+  LANDED_RETRY      Touchdown off the pad in pull-out, clear retreat          156
+  GAVE_UP           Collision ahead in pull-out, clear retreat                146
+  LANDED_RETRY      Unstable touchdown in pull-out, clear retreat             28
+  GAVE_UP           Collision ahead in dive, clear retreat                    25
+  LANDED_WATER      Touchdown off the pad in pull-out, clear retreat          18
+  GAVE_UP           Touchdown off the pad in pull-out, clear retreat          17
+  LANDED_RETRY      Landing unsafe in pull-out, clear retreat                 11
+  LANDED_WATER      Collision ahead in pull-out, clear retreat                7
+  CRASH             Collision ahead in pull-out, clear retreat                4
+  GAVE_UP           Landing unsafe in pull-out, clear retreat                 2
+  RETREAT_TOUCHDOWN Landing unsafe in pull-out, no clear retreat              2
+  GROUND            Collision ahead in pull-out, clear retreat                2
+  WATER             Touchdown off the pad in pull-out, clear retreat          1
+  EDGE              Collision ahead in dive, clear retreat                    1
+  RETREAT_TOUCHDOWN Collision ahead in pull-out, clear retreat                1
+  GAVE_UP           Unstable touchdown in pull-out, clear retreat             1
+  WATER             Collision ahead in pull-out, clear retreat                1
+  RETREAT_CRASH     Landing unsafe in pull-out, no clear retreat              1
+  LANDED_RETRY      Missed approach in pull-out, clear retreat                1
+  CRASH             Collision ahead in dive, clear retreat                    1
+  EDGE              Collision ahead in pull-out, clear retreat                1
+examples (target, and where the flight ended):
+  LANDED_RETRY: -103,-2688 (ended near -73,-2699); -103,-2738 (ended near -73,-2725); 697,-2638 (ended near 689,-2629); 547,-2538 (ended near 539,-2529); 847,-2638 (ended near 839,-2629); 1047,-2588 (ended near 1039,-2580); 597,-2538 (ended near 596,-2548); -1753,-2338 (ended near -1738,-2309); 547,-2488 (ended near 538,-2487); 197,-2438 (ended near 186,-2445); 1647,-2688 (ended near 1613,-2721); 1747,-2588 (ended near 1738,-2596)
+  LANDED_WATER: -3553,-3438 (ended near -3553,-3437); -3553,-3138 (ended near -3553,-3137); -3553,-3488 (ended near -3553,-3487); -3503,-3438 (ended near -3503,-3437); -3553,-3288 (ended near -3553,-3287); -3553,-3238 (ended near -3553,-3237); -3553,-3088 (ended near -3553,-3087); -3553,-3538 (ended near -3553,-3537); -3503,-3138 (ended near -3503,-3137); -3503,-3488 (ended near -3503,-3487); -3553,-3388 (ended near -3553,-3387); -3553,-3188 (ended near -3553,-3187)
+  GROUND: 3897,-1638 (ended near 3906,-1644); -1053,112 (ended near -1021,117); 2497,862 (ended near 2478,883)
+  WATER: 497,-2738 (ended near 467,-2738); 497,-2688 (ended near 467,-2688); 497,-2788 (ended near 467,-2788); -1203,-1338 (ended near -1201,-1338); -1103,-1338 (ended near -1077,-1356); -2003,-238 (ended near -1976,-236); -1453,62 (ended near -1453,66); -1403,62 (ended near -1403,66); -1053,1762 (ended near -1047,1788)
+  CRASH: -153,-2038 (ended near -155,-2049); 2897,-2288 (ended near 2895,-2287); 2247,-1888 (ended near 2216,-1923); -203,-1388 (ended near -202,-1376); 447,-1138 (ended near 444,-1123); 747,-1088 (ended near 748,-1088); 897,-538 (ended near 898,-538); -1253,12 (ended near -1245,10); -453,212 (ended near -464,210); 2597,262 (ended near 2596,263); 1997,412 (ended near 1996,414); -1353,1262 (ended near -1353,1263)
+  RETREAT_TOUCHDOWN: -403,-1788 (ended near -400,-1788); 97,-638 (ended near 97,-631); 1247,162 (ended near 1249,166)
+  RETREAT_CRASH: 97,-338 (ended near 85,-346)
+  GAVE_UP: 1097,-2488 (ended near 1102,-2484); 697,-2438 (ended near 703,-2448); 2097,-2488 (ended near 2121,-2504); 2147,-2488 (ended near 2124,-2509); 1147,-2438 (ended near 1149,-2432); 897,-2388 (ended near 911,-2393); -453,-2138 (ended near -438,-2120); 2047,-2338 (ended near 2057,-2362); 2197,-2438 (ended near 2121,-2498); -2103,-1988 (ended near -2061,-1984); 2047,-2238 (ended near 2012,-2209); 2147,-2388 (ended near 2145,-2389)
+  EDGE: -3503,-3038 (ended near -3503,-3006); -3453,-2988 (ended near -3464,-2958); -3453,-1038 (ended near -3454,-1005)

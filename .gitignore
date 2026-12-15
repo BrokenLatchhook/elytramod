@@ -1,0 +1,8 @@
+build/classes/
+build/tests/
+build/*.jar
+releases/
+maps/
+dependencies/
+.DS_Store
+SHA256SUMS.txt

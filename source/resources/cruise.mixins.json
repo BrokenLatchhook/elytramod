@@ -1,0 +1,1 @@
+{"required":true,"package":"cruise.hooks","compatibilityLevel":"JAVA_21","client":["MouseClick","Correction","ViewMotion"],"injectors":{"defaultRequire":1}}
