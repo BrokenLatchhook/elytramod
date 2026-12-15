@@ -7,7 +7,7 @@
 **Plan a route on the map. Let your elytra do the rest.**
 
 A client-side Fabric mod that flies your elytra for you - takeoff, cruise and landing - along routes you draw on Xaero's World Map.
-WARNING- THIS MOD IS MADE WITH THE USE OF AI. I DO NOT KNOW HOW TO CODE IN JAVA.
+WARNING- THIS MOD IS MADE WITH THE USE OF AI. I DO NOT KNOW HOW TO CODE IN JAVA. I assure that each version is heavily tested across all features manually though.
 
 [![Release](https://img.shields.io/github/v/release/BrokenLatchhook/elytramod?style=for-the-badge&color=8a5cf6&label=release)](https://github.com/BrokenLatchhook/elytramod/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/BrokenLatchhook/elytramod/total?style=for-the-badge&color=22c55e)](https://github.com/BrokenLatchhook/elytramod/releases)
