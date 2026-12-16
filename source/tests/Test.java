@@ -138,6 +138,16 @@ class Test {
         assert !Rules.boost(true,true,-1,2,500);
         assert !Rules.boost(true,true,0,5.12,500);
         assert !Rules.boost(true,true,0,2,120);
+        var wet=new Rules.Wet();
+        for(int k=1;k<Rules.Wet.STEADY;k++)assert !wet.ready(true,true);
+        assert wet.ready(true,true);
+        assert !wet.ready(false,true) && !wet.ready(true,true);
+        for(int k=0;k<40;k++){assert !wet.ready(true,false);assert !wet.ready(k%2==0,true);}
+        assert wet.failed()==40 && wet.failed()==80 && wet.failed()==160;
+        for(int k=0;k<10;k++)wet.failed();
+        assert wet.failed()==Rules.Wet.MAX;
+        wet.launched();assert wet.failed()==40;
+        System.out.println("Flickering rain and Riptide backoff passed");
         System.out.println("Durability and Riptide checks passed");
         Eta eta=new Eta();
         assert eta.sample(1252,0).equals("--:--");

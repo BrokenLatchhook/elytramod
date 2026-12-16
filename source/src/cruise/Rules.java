@@ -38,6 +38,28 @@ final class Rules {
     static boolean boost(boolean enabled,boolean wet,int slot,double speed,double distance){
         return enabled && wet && slot>=0 && speed<4*1.28 && distance>120;
     }
+    /**
+     * Rain flickers when weather changes and at biome edges (deserts, savannas and snowy biomes
+     * never rain), and a Riptide charge fails if the player dries off before it is released.
+     * Trust wetness only once it has held for a while here and also holds where the charge ends,
+     * and back off further after each charge that failed anyway.
+     */
+    static final class Wet{
+        static final int STEADY=20,BASE=40,MAX=1200;
+        int steady,failures;
+        /** Feed once per flight tick; true when a Riptide charge may start. */
+        boolean ready(boolean wetHere,boolean wetAhead){
+            steady=wetHere && wetAhead?Math.min(steady+1,STEADY):0;
+            return steady>=STEADY;
+        }
+        /** A charge failed: ticks to wait before trying Riptide again. */
+        int failed(){
+            steady=0;
+            return Math.min(MAX,BASE<<Math.min(5,failures++));
+        }
+        void launched(){failures=0;}
+        void reset(){steady=failures=0;}
+    }
     static float heading(double dx,double dz){
         return (float)Math.toDegrees(Math.atan2(-dx,dz));
     }

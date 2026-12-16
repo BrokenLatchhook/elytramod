@@ -95,6 +95,7 @@ public class Cruise implements ClientModInitializer {
             && net.minecraft.enchantment.EnchantmentHelper.getTridentSpinAttackStrength(stack,mc().player)>0;
     }
     static int fallback,settle,rocketSlot,refillDelay,grace;
+    static final Rules.Wet wetness=new Rules.Wet();
     static boolean reroute,turbo,shopClimb;
     static int prepare,retries,shotCount,shotSlot;
     static void clickUse(MinecraftClient c,boolean boost){
@@ -106,10 +107,16 @@ public class Cruise implements ClientModInitializer {
         mouse.cruise$button(window,1,GLFW.GLFW_RELEASE,0);
         verify=32;cool=Rules.interval(turbo);
     }
-    static void fallbackToGlide(){
+    /** Whether it will still be raining where the player is when a Riptide charge (10 ticks) ends. */
+    static boolean wetAhead(){
+        var p=mc().player;var v=p.getVelocity();
+        var at=new BlockPos((int)Math.floor(p.getX()+v.x*14),(int)Math.floor(p.getY()+v.y*14)+1,(int)Math.floor(p.getZ()+v.z*14));
+        return mc().world.hasRain(at);
+    }
+    static void fallbackToGlide(int wait){
         release();
         restoreSlot();
-        fallback=40;
+        fallback=wait;
         settle=3;
         cool=0;
     }
@@ -688,7 +695,7 @@ public class Cruise implements ClientModInitializer {
         awayX=awayZ=0;rejected.clear();redirects=failedPads=0;retryPad=false;
         usedShop=reroute=shopClimb=false;
         pitPending=pitAway=pitHungerOff=relocating=false;pitRoute=List.of();pitCount=0;order=null;
-        fallback=settle=refillDelay=grace=0;
+        fallback=settle=refillDelay=grace=0;wetness.reset();
         rocketSlot=findRocket(0,9);
         eta=new Eta();
         stage=launch?(p.isOnGround()?Stage.JUMP:Stage.CLIMB):Stage.ROUTE;
@@ -774,7 +781,7 @@ public class Cruise implements ClientModInitializer {
             best=distance();
             if(riptide){
                 progress=ticks;
-                if(charging)fallbackToGlide();
+                if(charging)fallbackToGlide(40);
                 if(grace==0)grace=12;
                 verify=0;
             }
@@ -909,7 +916,8 @@ public class Cruise implements ClientModInitializer {
         }
         if(fallback>0)fallback--;
         if(refillDelay>0)refillDelay--;
-        int trident=!airshow && !showLanding && riptide && p.isTouchingWaterOrRain() && (fallback==0 || n==0)?flightTrident:-1;
+        boolean wet=wetness.ready(p.isTouchingWaterOrRain(),riptide && wetAhead());
+        int trident=!airshow && !showLanding && riptide && wet && (fallback==0 || n==0)?flightTrident:-1;
         if(n>0 && !charging && oldSlot<0 && verify==0 && findRocket(0,9)<0 && refillDelay==0){
             if(refill(c))return;
         }
@@ -959,10 +967,11 @@ public class Cruise implements ClientModInitializer {
         if(charging){
             if(inv.selectedSlot!=slot || trident!=slot || !c.options.useKey.isPressed() ||
                     ++chargeTicks>24 || (chargeTicks>3 && !p.isUsingItem())){
-                fallbackToGlide();return;
+                // Usually rain stopped mid-charge: wait longer after each miss so it doesn't keep retrying.
+                fallbackToGlide(wetness.failed());return;
             }
             if(p.getItemUseTime()>=10){
-                release();
+                release();wetness.launched();
                 restore=3;cool=5;
             }
             return;
@@ -983,7 +992,7 @@ public class Cruise implements ClientModInitializer {
         if(verify>0){if(cool>0)cool--;return;}
         if(--cool>0 || Math.abs(diff)>(airshow&&show.recovery>0?180:12) || Math.abs(p.getPitch()-pitch)>6 || d<45)return;
         double speed=p.getVelocity().horizontalLength();
-        boolean boost=Rules.boost(riptide,p.isTouchingWaterOrRain(),trident,speed,d);
+        boolean boost=Rules.boost(riptide,wet,trident,speed,d);
         if(boost){
             if(p.isUsingRiptide())return;
             slot=trident;
@@ -1212,7 +1221,7 @@ public class Cruise implements ClientModInitializer {
         flightTrident=riptide?riptideSlot():-1;
         rejected.clear();redirects=failedPads=0;retryPad=false;awayX=awayZ=0;
         prepare=retries=ticks=cool=phase=progress=verify=0;
-        fallback=settle=refillDelay=grace=0;
+        fallback=settle=refillDelay=grace=0;wetness.reset();
         usedShop=true;reroute=shopClimb=false;
         rocketSlot=findRocket(0,9);best=distance();eta=new Eta();
         stage=Stage.ROUTE;leveling=launching=false;
@@ -1686,7 +1695,7 @@ public class Cruise implements ClientModInitializer {
         prepare=retries=ticks=cool=phase=progress=verify=0;
         awayX=awayZ=0;rejected.clear();redirects=failedPads=0;retryPad=false;
         usedShop=reroute=shopClimb=false;
-        fallback=settle=refillDelay=grace=0;
+        fallback=settle=refillDelay=grace=0;wetness.reset();
         rocketSlot=findRocket(0,9);eta=new Eta();
         stage=Stage.JUMP;launching=true;leveling=false;yawRate=pitchRate=0;
         attempts=glideLoss=alignTicks=0;launchWait=elapsed=boostWait=0;

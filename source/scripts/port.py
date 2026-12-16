@@ -105,6 +105,7 @@ DataComponentTypes DataComponents
 .setScreen( .gui.setScreen(
 .matchesKey(GLFW.GLFW_KEY_Q,0) .matches(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_Q))
 .isTouchingWaterOrRain() .isInWaterOrRain()
+.hasRain( .isRainingAt(
 .networkHandler.sendChatCommand .connection.sendCommand
 .isInSingleplayer() .hasSingleplayerServer()
 .networkHandler.getConnection() .connection.getConnection()
