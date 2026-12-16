@@ -58,6 +58,7 @@ public class Cruise implements ClientModInitializer {
     static String status="Launch under open sky or glide at Y 320+.";
     static MinecraftClient mc(){return MinecraftClient.getInstance();}
     public void onInitializeClient(){
+        ApiBridge.init();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client,screen,w,h)->{
             if(screen==planning)net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register(Cruise::paintPlan);
         });
@@ -165,6 +166,7 @@ public class Cruise implements ClientModInitializer {
     }
     static void stop(String reason){
         if(evacRescue(reason))return;
+        boolean wasActive=active;
         evac=evacLanding=false;
         active=false;
         testMode=simulatedEscape=showLanding=false;
@@ -184,7 +186,10 @@ public class Cruise implements ClientModInitializer {
             c.inGameHud.setSubtitle(Text.literal(reason));
             c.player.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),1,1);
         }
+        if(wasActive)ApiBridge.stopped(reason);
     }
+    /** For the API: whether there is a player in a world to fly. */
+    static boolean inGame(){return mc().player!=null && mc().world!=null;}
     static boolean rocket(ItemStack s){
         var f=s.get(DataComponentTypes.FIREWORKS);
         return s.isOf(Items.FIREWORK_ROCKET) && f!=null && f.explosions().isEmpty();
@@ -708,6 +713,7 @@ public class Cruise implements ClientModInitializer {
         if(launch)status="Checking climb corridor.";
         active=true;
         mc().setScreen(null);
+        ApiBridge.started();
     }
     static void finishShow(){
         var p=mc().player;
@@ -1048,6 +1054,7 @@ public class Cruise implements ClientModInitializer {
         c.inGameHud.setSubtitle(Text.literal(key.getBoundKeyLocalizedText().getString()+" or /elyevac stop to cancel"));
         p.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),1,2);
         notice("Evacuating • away from enemies and hazards, then landing");
+        ApiBridge.started();
     }
     static void beginEvac(double need){
         var p=mc().player;

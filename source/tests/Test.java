@@ -161,5 +161,14 @@ class Test {
         assert eta.sample(72032,1000000000L).equals("1:00:00");
         System.out.println("ETA checks passed");
         System.out.println("Steering, altitude, restock and menu checks passed");
+        var corner=new cruise.api.CruiseApi.Waypoint(29999984,-29999984);
+        assert corner.x()==29999984 && corner.z()==-29999984;
+        boolean refused=false;
+        try{new cruise.api.CruiseApi.Waypoint(30000000,0);}catch(IllegalArgumentException e){refused=true;}
+        assert refused;
+        refused=false;
+        try{cruise.api.CruiseApi.isActive();}catch(IllegalStateException e){refused=true;}
+        assert refused && !cruise.api.CruiseApi.isAvailable();
+        System.out.println("API argument and readiness checks passed");
     }
 }

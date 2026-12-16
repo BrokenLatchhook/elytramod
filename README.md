@@ -77,6 +77,32 @@ Once it's 400+ blocks from where it started, with no enemy within 160 blocks, it
 
 Landing and evacuation checks were tested with offline simulations, not live servers (evacuation: `source/tests/evac-sim-1.0.24.log`). A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
 
+## 🔌 API for other mods
+
+Since 1.0.25, other client mods can start, stop and watch flights and change settings through `cruise.api.CruiseApi`. It uses no Minecraft types, so the same code works on 1.21.4, 26.2 and 26.3. Compile against the Elytra Cruise jar (e.g. `modCompileOnly files("libs/elytra-cruise-1.0.25-1.21.4.jar")`) and check the mod is there before touching the class:
+
+```java
+import cruise.api.CruiseApi;
+
+if (FabricLoader.getInstance().isModLoaded("cruise") && CruiseApi.isAvailable()) {
+    CruiseApi.Result r = CruiseApi.startCruise(1200, -350);
+    if (!r.ok()) player.sendMessage(Text.literal("Cruise refused: " + r.message()), false);
+}
+```
+
+Call it on the client thread (tick events, client commands, screens, `MinecraftClient.execute`); other threads get an `IllegalStateException`.
+
+| Area | Methods |
+|---|---|
+| Actions | `startCruise(x, z)`, `flyRoute(List<Waypoint>)`, `startAirshow()`, `endAirshow()`, `evacuate()`, `stop(note)` (each returns a `Result` with `ok()` and `message()`) |
+| State | `isActive()`, `mode()` (`IDLE`, `CRUISE`, `ROUTE`, `AIRSHOW`, `EVACUATION`, `PITSTOP`), `stage()`, `status()`, `destination()`, `route()`, `routeLeg()` |
+| Events | `addListener(Listener)` / `removeListener` with `started(Mode)` and `stopped(String reason)` |
+| Flight settings | `cruiseAltitude` (100–700), `riptide`, `turbo`, `humanize`, `rocketShop`, `restockAt` (1–999), `debugOverlay`; altitude and Riptide can't change mid-flight |
+| Friends (saved) | `friends`, `setFriends`, `addFriend`, `removeFriend`, `playerRetreat`, `disconnectAfterFailedLandings` |
+| Pitstops (saved) | `pitstopDurability` (60–300), `pitstopHunger` (0–14), `pitstopShop`, `pitstopBuyFood`, `pitstopBuyRockets`, `pitstopResume` |
+
+Actions refuse with a message (not in a world, already flying, not enough rockets, no clear launch…) rather than throwing; out-of-range arguments throw `IllegalArgumentException`. `evacuate()` takes over a running flight, like `/elyevac`.
+
 ## 🛠️ Building
 
 `build/build-1.21.4.sh` builds the 1.21.4 jar from `source/` using a Prism Launcher Fabric 1.21.4 instance. `source/scripts/modern.sh` ports and builds the 26.x versions.
