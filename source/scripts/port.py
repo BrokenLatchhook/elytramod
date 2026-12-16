@@ -161,7 +161,7 @@ Tooltip.of( Tooltip.create(
 net.minecraft.registry.Registries.ENTITY_TYPE.getId( net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(
 net.minecraft.entity.Entity net.minecraft.world.entity.Entity
 net.minecraft.entity.mob.MobEntity net.minecraft.world.entity.Mob
-net.minecraft.entity.mob.SlimeEntity net.minecraft.world.entity.monster.Slime
+net.minecraft.entity.mob.SlimeEntity net.minecraft.world.entity.monster.cubemob.Slime
 .isAttacking() .isAggressive()
 .interactionManager.interactItem( .gameMode.useItem(
 net.minecraft.util.Hand.MAIN_HAND net.minecraft.world.InteractionHand.MAIN_HAND
