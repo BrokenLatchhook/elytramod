@@ -1,0 +1,29 @@
+EvacTest — Elytra Cruise 1.0.24 evacuation pilot, 2026-12-15
+seed 11, 1200 runs:
+takeoff      CLEAR 300  CRASH 0  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 0
+slow glide   CLEAR 294  CRASH 0  TOUCHDOWN 1  TIMEOUT 0  UNAVOIDABLE 5
+fast glide   CLEAR 291  CRASH 0  TOUCHDOWN 2  TIMEOUT 0  UNAVOIDABLE 7
+at a wall    CLEAR 206  CRASH 1  TOUCHDOWN 1  TIMEOUT 0  UNAVOIDABLE 92
+clear or unavoidable 1195/1200  hazard close passes 60  most flights in one tick 910  avg 0.06 ms/tick  avg 121 ticks
+Evacuation height, pitch, finish, heading and hazard margin checks passed
+seed 5, 1200 runs:
+takeoff      CLEAR 300  CRASH 0  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 0
+slow glide   CLEAR 296  CRASH 0  TOUCHDOWN 1  TIMEOUT 0  UNAVOIDABLE 3
+fast glide   CLEAR 292  CRASH 0  TOUCHDOWN 2  TIMEOUT 0  UNAVOIDABLE 6
+at a wall    CLEAR 190  CRASH 4  TOUCHDOWN 1  TIMEOUT 0  UNAVOIDABLE 105
+clear or unavoidable 1192/1200  hazard close passes 71  most flights in one tick 910  avg 0.06 ms/tick  avg 119 ticks
+Evacuation height, pitch, finish, heading and hazard margin checks passed
+seed 99, 1200 runs:
+takeoff      CLEAR 299  CRASH 0  TOUCHDOWN 1  TIMEOUT 0  UNAVOIDABLE 0
+slow glide   CLEAR 296  CRASH 0  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 4
+fast glide   CLEAR 287  CRASH 0  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 13
+at a wall    CLEAR 193  CRASH 1  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 106
+clear or unavoidable 1198/1200  hazard close passes 68  most flights in one tick 910  avg 0.06 ms/tick  avg 119 ticks
+Evacuation height, pitch, finish, heading and hazard margin checks passed
+seed 2026, 1200 runs:
+takeoff      CLEAR 300  CRASH 0  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 0
+slow glide   CLEAR 292  CRASH 1  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 7
+fast glide   CLEAR 291  CRASH 0  TOUCHDOWN 0  TIMEOUT 0  UNAVOIDABLE 9
+at a wall    CLEAR 207  CRASH 2  TOUCHDOWN 3  TIMEOUT 0  UNAVOIDABLE 88
+clear or unavoidable 1194/1200  hazard close passes 68  most flights in one tick 910  avg 0.06 ms/tick  avg 120 ticks
+Evacuation height, pitch, finish, heading and hazard margin checks passed

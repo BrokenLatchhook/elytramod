@@ -65,6 +65,12 @@ public class Cruise implements ClientModInitializer {
         loadFriends();
         loadPitstop();
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.cruise.controls",GLFW.GLFW_KEY_Q,"category.cruise"));
+        evacKey=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.cruise.evac",GLFW.GLFW_KEY_UNKNOWN,key.getCategory()));
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->dispatcher.register(
+            net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("elyevac")
+                .executes(ctx->{mc().execute(Cruise::evacuate);return 1;})
+                .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("stop")
+                    .executes(ctx->{mc().execute(()->{if(active)stop("Evacuation stopped");});return 1;}))));
         ClientTickEvents.END_CLIENT_TICK.register(Cruise::tick);
         WorldLines.install();
     }
@@ -82,7 +88,7 @@ public class Cruise implements ClientModInitializer {
         oldSlot=-1;
     }
     static boolean tridentSafe(){
-        if(!riptide || airshow || showLanding)return true;
+        if(!riptide || airshow || showLanding || evacLanding)return true;
         if(flightTrident<0)return false;
         var stack=mc().player.getInventory().getStack(flightTrident);
         return stack.isOf(Items.TRIDENT) && !Rules.lowTrident(stack.getMaxDamage()-stack.getDamage())
@@ -114,6 +120,7 @@ public class Cruise implements ClientModInitializer {
         if(p==null || p!=pilot || mc().world!=world || !p.isAlive()){
             stop("World or player changed");return;
         }
+        if(evac){evacPilot.reset();last=p.getPos();return;}
         if(airshow){
             if(last.squaredDistanceTo(p.getPos())>24*24){stop("Airshow position changed");return;}
             if(p.getY()<show.ground+155)show.recovery=16;
@@ -150,6 +157,8 @@ public class Cruise implements ClientModInitializer {
         return true;
     }
     static void stop(String reason){
+        if(evacRescue(reason))return;
+        evac=evacLanding=false;
         active=false;
         testMode=simulatedEscape=showLanding=false;
         jump(false);
@@ -378,11 +387,11 @@ public class Cruise implements ClientModInitializer {
     }
     static double originX,originZ,awayX,awayZ;
     static boolean stranger(){
-        if(!playerRetreat)return false;
+        if(!playerRetreat && !evacLanding)return false;
         var p=mc().player;
         for(var other:mc().world.getPlayers()){
             if(!other.isAlive())continue;
-            if(Rules.retreatFor(playerRetreat,p.getUuid().equals(other.getUuid()),other.getGameProfile().getName(),friends,
+            if(Rules.retreatFor(playerRetreat || evacLanding,p.getUuid().equals(other.getUuid()),other.getGameProfile().getName(),friends,
                 other.squaredDistanceTo(p),other.squaredDistanceTo(descent.padX+0.5,descent.padY,descent.padZ+0.5))){
                 awayX=p.getX()-other.getX();awayZ=p.getZ()-other.getZ();
                 return true;
@@ -586,7 +595,8 @@ public class Cruise implements ClientModInitializer {
             case WATER -> stop(pitLanding()?"Pitstop • water landing • swim to shore":"Water landing • swim to shore");
             case LANDED, GROUND -> {
                 // A pitstop services on the ground; with pitstops on, so does a worn-out arrival.
-                if(pitLanding() || pitstop && !airshow && serviceDue())beginService(!pitPending);
+                if(evacLanding)stop("Evacuated and landed");
+                else if(pitLanding() || pitstop && !airshow && serviceDue())beginService(!pitPending);
                 else stop(step==Descent.Step.LANDED?"Landed":"Ground contact");
             }
             case ESCAPE -> {
@@ -715,6 +725,9 @@ public class Cruise implements ClientModInitializer {
         boolean pressed=down && !qDown && c.isWindowFocused() && key.matchesKey(GLFW.GLFW_KEY_Q,0);
         qDown=down;
         while(key.wasPressed())pressed=true;
+        boolean evacPressed=false;
+        while(evacKey.wasPressed())evacPressed=true;
+        if(evacPressed && p!=null){evacuate();return;}
         if(pressed){
             if(active){if(airshow)finishShow();else stop("Manual stop");return;}
             if(p!=null && c.currentScreen==null)c.setScreen(new Panel());
@@ -722,13 +735,19 @@ public class Cruise implements ClientModInitializer {
         if(planning!=null && (c.currentScreen==null || c.currentScreen instanceof Panel))planning=null;
         if(!active)return;
         if(p==null || p!=pilot || world!=c.world || !p.isAlive()){stop("Player or world changed");return;}
+        if(evac){
+            // Never let an unexpected error end an evacuation: log it and plan afresh next tick.
+            try{evacTick(c);}
+            catch(RuntimeException e){System.err.println("[Cruise] Evacuation tick: "+e);evacPilot.reset();}
+            return;
+        }
         if(stage==Stage.PITSTOP){last=p.getPos();reroute=false;service(c);return;}
         var wings=p.getEquippedStack(EquipmentSlot.CHEST);
         int left=wings.getMaxDamage()-wings.getDamage();
         if(!wings.isOf(Items.ELYTRA) || left<=1){stop("No usable elytra • take control");return;}
         if(!emergency && Rules.lowWings(left)){
             if(phase!=0){endOrder();phase=0;}
-            if(pitstop && !airshow)savePlan();
+            if(pitstop && !airshow && !evacLanding)savePlan();
             emergency=true;low=false;airshow=simulatedEscape=testMode=false;route=List.of();leg=0;
             release();jump(false);restoreSlot();phase=prepare=verify=0;flightTrident=-1;
             notice("Elytra "+left+" • emergency landing");focus();
@@ -813,7 +832,7 @@ public class Cruise implements ClientModInitializer {
             vertical();return;
         }
         if(!charging && prepare==0 && oldSlot>=0 && --restore<=0)restoreSlot();
-        if(pitstop && !pitLanding() && !airshow && !testMode && !showLanding && !emergency && phase==0 &&
+        if(pitstop && !pitLanding() && !evacLanding && !airshow && !testMode && !showLanding && !emergency && phase==0 &&
                 !charging && prepare==0 && verify==0 && pitCount<5){
             String why=Pitstop.due(left,pitDurability,p.getHungerManager().getFoodLevel(),pitHungerOff?0:pitHunger,remaining());
             if(why!=null){landForPitstop(why);return;}
@@ -849,13 +868,13 @@ public class Cruise implements ClientModInitializer {
             int ground=descent.padY;
             double reserve=ground==Integer.MAX_VALUE?4:Math.max(4,Math.ceil((Math.max(426,p.getY())+48-ground)/20));
             // A pitstop lands to restock, so like an emergency it lands without the full retreat reserve.
-            if(!emergency && !pitLanding() && count()<reserve && !p.isCreative()){
+            if(!emergency && !pitLanding() && !evacLanding && count()<reserve && !p.isCreative()){
                 stop("Need more reserve rockets to auto-land");return;
             }
-            if(!emergency && findRocket(0,9)<0 && (count()>0 || !pitLanding())){
+            if(!emergency && findRocket(0,9)<0 && (count()>0 || !pitLanding() && !evacLanding)){
                 if(refillDelay>0){refillDelay--;return;}
                 if(refill(c))return;
-                if(!pitLanding()){stop("Need hotbar rockets for retreat");return;}
+                if(!pitLanding() && !evacLanding){stop("Need hotbar rockets for retreat");return;}
             }
             if(retryPad)notice("Alternate landing • X "+descent.padX+" Z "+descent.padZ);
             retryPad=false;descent.begin(p.getY()-descent.padY);
@@ -987,6 +1006,219 @@ public class Cruise implements ClientModInitializer {
         if(boost)clickUse(c,true);
         else prepare=3;
     }
+    // ---- Evacuation: escape a fight at once, far from enemies and hazards, then land (planning in Evac) ----
+    static KeyBinding evacKey;
+    /** Flying the escape; then landing with the normal landing logic, which falls back to escaping further. */
+    static boolean evac,evacLanding,evacNether;
+    static final Evac.Pilot evacPilot=new Evac.Pilot();
+    static List<Evac.Hazard> evacHazards=new ArrayList<>();
+    static double evacX,evacZ,evacTop,evacNeed,evacEnemy,evacMob;
+    static float evacAway;
+    static int evacTicks,evacAir,evacLaunch,evacScreen,evacSwap;
+    /** Collision for a box of any width, for the margins the evacuation plans with. */
+    static final Evac.Room ROOM=(a,y,b,half,h)->{
+        var w=mc().world;
+        return w.isChunkLoaded(new BlockPos((int)Math.floor(a),64,(int)Math.floor(b))) &&
+            w.isSpaceEmpty(mc().player,new Box(a-half,y+.001,b-half,a+half,y+h,b+half));
+    };
+    /** Starts an evacuation from the panel, the key or /elyevac. Takes over any flight in progress. */
+    static void evacuate(){
+        var c=mc();var p=c.player;
+        if(p==null || c.world==null)return;
+        if(active && evac){notice("Already evacuating • "+key.getBoundKeyLocalizedText().getString()+" or /elyevac stop to cancel");return;}
+        if(active){
+            release();jump(false);restoreSlot();
+            if(order!=null){endOrder();phase=0;}
+            pitPending=pitAway=relocating=false;pitRoute=List.of();
+        }
+        pilot=p;world=c.world;
+        beginEvac(400);
+        active=true;
+        if(c.currentScreen!=null)c.setScreen(null);
+        c.inGameHud.setTitle(Text.literal("§cEVACUATING"));
+        c.inGameHud.setSubtitle(Text.literal(key.getBoundKeyLocalizedText().getString()+" or /elyevac stop to cancel"));
+        p.playSound(SoundEvents.BLOCK_NOTE_BLOCK_PLING.value(),1,2);
+        notice("Evacuating • away from enemies and hazards, then landing");
+    }
+    static void beginEvac(double need){
+        var p=mc().player;
+        evac=true;evacLanding=false;
+        emergency=low=airshow=showLanding=testMode=simulatedEscape=hazard=false;
+        route=List.of();leg=0;phase=prepare=verify=cool=0;flightTrident=-1;
+        evacPilot.reset();evacHazards=new ArrayList<>();
+        evacX=p.getX();evacZ=p.getZ();evacNeed=need;
+        evacTicks=evacAir=evacLaunch=evacScreen=evacSwap=0;
+        evacNether=mc().world.getRegistryKey().toString().contains("the_nether");
+        evacTop=Evac.targetY(p.getY(),evacNether);
+        var v=p.getVelocity();
+        evacAway=Math.hypot(v.x,v.z)>0.2?Rules.heading(v.x,v.z):p.getYaw();
+        evacEnemy=evacMob=Double.POSITIVE_INFINITY;
+        evacScan(true);
+        last=p.getPos();yawRate=pitchRate=0;
+        rocketSlot=findRocket(0,9);refillDelay=0;
+        status="Evacuating";
+    }
+    /** A failed landing after an evacuation never ends it while airborne: fly on and try again further away. */
+    static boolean evacRescue(String reason){
+        var p=mc().player;
+        if(!evacLanding || p==null || p!=pilot || mc().world!=world || !p.isAlive() || p.isOnGround() || p.isTouchingWater() ||
+           reason.startsWith("Manual") || reason.startsWith("Evacuation stopped"))return false;
+        release();jump(false);
+        if(order!=null){endOrder();phase=0;}
+        beginEvac(250);
+        notice("Landing abandoned • "+reason+" • evacuating further");
+        return true;
+    }
+    /** Enemies (players not on the friends list), dangerous mobs, explosive entities and respawn anchors nearby. */
+    static void evacScan(boolean force){
+        if(!force && evacTicks%5!=0)return;
+        var p=mc().player;var w=mc().world;
+        var away=new Evac.Away();
+        double enemy=Double.POSITIVE_INFINITY,mob=Double.POSITIVE_INFINITY;
+        for(var other:w.getPlayers()){
+            if(other==p || !other.isAlive() || friends.contains(other.getGameProfile().getName().toLowerCase(Locale.ROOT)))continue;
+            enemy=Math.min(enemy,Math.sqrt(other.squaredDistanceTo(p)));
+            away.add(other.getX(),other.getZ(),p.getX(),p.getZ(),3);
+        }
+        var found=new ArrayList<Evac.Hazard>();
+        var box=new Box(p.getX()-64,p.getY()-64,p.getZ()-64,p.getX()+64,p.getY()+64,p.getZ()+64);
+        for(var e:w.getOtherEntities(p,box,e->true)){
+            String id=entityId(e);
+            if(Evac.EXPLOSIVE.contains(id)){
+                found.add(Evac.entity(id,e.getX(),e.getY(),e.getZ()));
+                away.add(e.getX(),e.getZ(),p.getX(),p.getZ(),1);
+            }else if(dangerous(e)){
+                mob=Math.min(mob,Math.sqrt(e.squaredDistanceTo(p)));
+                away.add(e.getX(),e.getZ(),p.getX(),p.getZ(),1);
+            }
+        }
+        int bx=p.getBlockX(),by=p.getBlockY(),bz=p.getBlockZ();
+        for(int a=-10;a<=10;a++)for(int b=-10;b<=10;b++)for(int y=-10;y<=10;y++){
+            var pos=new BlockPos(bx+a,by+y,bz+b);
+            if(w.getBlockState(pos).isOf(Blocks.RESPAWN_ANCHOR)){
+                found.add(Evac.anchor(pos.getX(),pos.getY(),pos.getZ()));
+                away.add(pos.getX()+0.5,pos.getZ()+0.5,p.getX(),p.getZ(),1);
+            }
+        }
+        evacHazards=found;evacEnemy=enemy;evacMob=mob;
+        if(away.any())evacAway=Evac.follow(evacAway,away.yaw(),Math.min(enemy,mob));
+    }
+    static void evacTick(MinecraftClient c){
+        var p=c.player;
+        evacTicks++;last=p.getPos();reroute=false;
+        if(c.currentScreen!=null){
+            // A menu blocks clicks: give the player three seconds, then close it and keep flying.
+            if(++evacScreen>=60){
+                evacScreen=0;
+                if(p.currentScreenHandler!=p.playerScreenHandler)p.closeHandledScreen();else c.setScreen(null);
+                notice("Evacuation • closed the screen to keep flying");
+            }
+        }else evacScreen=0;
+        evacScan(false);
+        if(!evacWings(c))return;
+        if(p.isOnGround() || p.isTouchingWater() || !p.isGliding()){evacLift(c);return;}
+        evacLaunch=0;jump(false);evacAir++;
+        evacFly(c);
+        double far=Math.hypot(p.getX()-evacX,p.getZ()-evacZ);
+        if(evacTicks%10==1)p.sendMessage(Text.literal("§cEvacuating §f• "+Math.round(far)+" m • Y "+p.getBlockY()+
+            (Double.isFinite(evacEnemy)?" • enemy "+Math.round(evacEnemy)+" m":"")+" • "+count()+" rockets • "+key.getBoundKeyLocalizedText().getString()+" to stop"),true);
+        if(Evac.done(far,evacEnemy,evacMob,p.getY(),evacTop,evacTicks,evacNeed))evacLand();
+    }
+    /** Wear a working elytra: swap the best one in from the inventory when needed (also over a chestplate). */
+    static boolean evacWings(MinecraftClient c){
+        var p=c.player;
+        var worn=p.getEquippedStack(EquipmentSlot.CHEST);
+        if(worn.isOf(Items.ELYTRA) && worn.getMaxDamage()-worn.getDamage()>1)return true;
+        if(evacSwap>0){evacSwap--;return false;}
+        var inv=p.getInventory();
+        int s=-1,most=1;
+        for(int i=0;i<36;i++){
+            var stack=inv.getStack(i);
+            if(stack.isOf(Items.ELYTRA) && stack.getMaxDamage()-stack.getDamage()>most){s=i;most=stack.getMaxDamage()-stack.getDamage();}
+        }
+        if(s<0){
+            if(p.isOnGround() || p.isTouchingWater()){stop("Evacuation • no usable elytra");return false;}
+            if(evacTicks%40==1)notice("Evacuation • no usable elytra to put on");
+            return false;
+        }
+        var h=p.playerScreenHandler;
+        if(p.currentScreenHandler!=h){p.closeHandledScreen();return false;}
+        if(!h.getCursorStack().isEmpty())return false;
+        if(s>=9){c.interactionManager.clickSlot(h.syncId,s,Rules.refillTarget(emptyHotbar(),-1),SlotActionType.SWAP,p);evacSwap=1;return false;}
+        // Slot 6 of the player's own inventory screen is the chest armor slot.
+        c.interactionManager.clickSlot(h.syncId,6,s,SlotActionType.SWAP,p);
+        evacSwap=1;notice("Evacuation • elytra equipped");
+        return false;
+    }
+    /** On the ground, in water or falling without a glide: aim, jump and open the elytra. Never gives up while there are rockets. */
+    static void evacLift(MinecraftClient c){
+        var p=c.player;
+        evacAir=0;evacPilot.reset();evacLaunch++;
+        if(p.isTouchingWater()){jump(true);return;}
+        if(!p.isOnGround()){jump(evacLaunch%3==1);return;}
+        if(count()==0 && !p.isCreative()){stop("Evacuation • no rockets to take off");return;}
+        // Aim away and up before jumping so the first rocket goes off at once; under a roof, aim out sideways.
+        float pitch=free(p.getX(),p.getY(),p.getZ(),5)?-70:-12;
+        yawRate=MathHelper.wrapDegrees(evacAway-p.getYaw());pitchRate=pitch-p.getPitch();
+        applyTurn();yawRate=pitchRate=0;
+        evacRocket();
+        if(evacLaunch>200 && evacLaunch%100==0){evacAway+=90;notice("Evacuation • takeoff blocked • trying another direction");}
+        jump(evacLaunch%2==0);
+    }
+    static void evacFly(MinecraftClient c){
+        var p=c.player;
+        float want=Evac.pitch(p.getY(),evacTop,evacAir);
+        double speed=p.getVelocity().horizontalLength();
+        boolean need=p.getY()<evacTop-8 || speed<1.3 || evacEnemy<96;
+        var step=evacPilot.step(Evac.tiers(GROUND,ROOM,evacHazards),body(),yawRate,pitchRate,evacAway,want,rockets(89),need);
+        yawRate=Foresight.steer(Foresight.wrap(step.yaw()-p.getYaw()),yawRate,step.rate(),true);
+        pitchRate=Foresight.steer(step.pitch()-p.getPitch(),pitchRate,step.rate(),false);
+        applyTurn();
+        if(step.fire() && evacRocket())evacFire(c);
+    }
+    /** Selects hotbar rockets, moving some up from the inventory if needed. False while none are ready. */
+    static boolean evacRocket(){
+        var inv=mc().player.getInventory();
+        int hot=findRocket(0,9);
+        if(hot<0){
+            if(refillDelay>0){refillDelay--;return false;}
+            if(!refill(mc()) && evacTicks%100==1)notice(count()==0?"Evacuation • out of rockets • gliding on":"Evacuation • can't reach rockets");
+            return false;
+        }
+        if(oldSlot<0)oldSlot=inv.selectedSlot;
+        slot=rocketSlot=hot;
+        inv.selectedSlot=hot;
+        return true;
+    }
+    /** Fires the selected rocket: a normal right-click into open air, else straight item use, which no block or entity in view can intercept. */
+    static void evacFire(MinecraftClient c){
+        var p=c.player;
+        var target=c.crosshairTarget;
+        boolean open=c.currentScreen==null && c.targetedEntity==null && target!=null && target.getType()==net.minecraft.util.hit.HitResult.Type.MISS;
+        if(open && c.options.useKey.matchesMouse(1))clickUse(c,false);
+        else{c.interactionManager.interactItem(p,net.minecraft.util.Hand.MAIN_HAND);lastShot=clock;}
+        verify=cool=0;
+    }
+    /** Far and clear: hand over to the normal landing (pad search, threat checks, retreats). */
+    static void evacLand(){
+        var p=mc().player;
+        int far=(int)Math.round(Math.hypot(p.getX()-evacX,p.getZ()-evacZ));
+        if(evacNether){stop("Evacuated "+far+" blocks • no auto-landing in the Nether • take control");return;}
+        evac=false;evacLanding=true;
+        release();restoreSlot();jump(false);
+        destX=p.getBlockX();destZ=p.getBlockZ();
+        route=List.of();leg=0;low=false;emergency=false;
+        height=returnY=p.getY();terrainRoute=new LowRoute(cruiseY);terrainYaw=Float.NaN;
+        flightTrident=riptide?riptideSlot():-1;
+        rejected.clear();redirects=failedPads=0;retryPad=false;awayX=awayZ=0;
+        prepare=retries=ticks=cool=phase=progress=verify=0;
+        fallback=settle=refillDelay=grace=0;
+        usedShop=true;reroute=shopClimb=false;
+        rocketSlot=findRocket(0,9);best=distance();eta=new Eta();
+        stage=Stage.ROUTE;leveling=launching=false;
+        notice("Evacuated "+far+" blocks • landing");
+    }
+
     // ---- /shop purchases: mid-flight rockets and pitstop supplies (menu logic in Shop) ----
     static Shop order;
     static int orderTicks,orderWait,orderStable,orderSync=-1,orderOpens,orderMisses,orderPause,orderHave;
@@ -1752,7 +1984,7 @@ public class Cruise implements ClientModInitializer {
             mc().setScreen(next);
         }
         protected void init(){
-            place(242);
+            place(266);
             try{points=Points.load();}
             catch(RuntimeException|LinkageError problem){
                 points=List.of();
@@ -1792,6 +2024,9 @@ public class Cruise implements ClientModInitializer {
                 catch(NumberFormatException e){status="Check the restock amount (1–999).";}
             });
             button(215,222,65,"Advanced","Debug overlay and bailout tests",b->sub(new AdvancedPanel(this)));
+            // Escape
+            button(0,246,W,"§c§lEVACUATE","Escape a fight now: take off or boost, dodge obsidian, crystals, anchors and lone blocks, "+
+                "fly far from enemies, then land safely. Also /elyevac, or bind a key in Controls.",b->evacuate());
         }
         public void removed(){if(!active && !editing){shop=false;testMode=false;}}
         public void render(DrawContext g,int mx,int my,float delta){

@@ -12,7 +12,7 @@ f.write_text(json.dumps(j))
 f=r/'assets/cruise/lang/en_us.json'
 f.write_text(f.read_text().replace('category.cruise','key.category.cruise.controls'))
 src=Path('src/cruise')
-for name in ['Shop.java','Pitstop.java','Threat.java','Eta.java','Rules.java','Nav.java','Plans.java','Corridor.java','LowRoute.java','MouseAim.java','Trace.java','Glide.java','Ground.java','Foresight.java','Pads.java','Descent.java']:shutil.copy(src/name,d/name)
+for name in ['Shop.java','Pitstop.java','Threat.java','Eta.java','Rules.java','Nav.java','Plans.java','Corridor.java','LowRoute.java','MouseAim.java','Trace.java','Glide.java','Ground.java','Foresight.java','Pads.java','Descent.java','Evac.java']:shutil.copy(src/name,d/name)
 (d/'Correction.java').write_text((src/'Correction.java').read_text().replace('client.network.ClientPlayNetworkHandler','client.multiplayer.ClientPacketListener').replace('ClientPlayNetworkHandler','ClientPacketListener').replace('method_11157','handleMovePlayer'))
 (d/'MouseClick.java').write_text((src/'MouseClick.java').read_text().replace('client.Mouse;', 'client.MouseHandler;').replace('Mouse.class','MouseHandler.class').replace('method_1601','onButton').replace('int button,int action,int mods','net.minecraft.client.input.MouseButtonInfo button,int action'))
 camera=(src/'ViewMotion.java').read_text().replace('net.minecraft.client.render.Camera','net.minecraft.client.Camera').replace('method_19325','setRotation').replace('camera.isThirdPerson()', 'camera.isDetached()').replace('camera.getFocusedEntity()', 'camera.entity()').replace('camera.getLastTickDelta()', 'cruise$partial')
@@ -161,7 +161,10 @@ net.minecraft.registry.Registries.ENTITY_TYPE.getId( net.minecraft.core.registri
 net.minecraft.entity.Entity net.minecraft.world.entity.Entity
 net.minecraft.entity.mob.MobEntity net.minecraft.world.entity.Mob
 net.minecraft.entity.mob.SlimeEntity net.minecraft.world.entity.monster.Slime
-.isAttacking() .isAggressive()""".splitlines():
+.isAttacking() .isAggressive()
+.interactionManager.interactItem( .gameMode.useItem(
+net.minecraft.util.Hand.MAIN_HAND net.minecraft.world.InteractionHand.MAIN_HAND
+command.v2.ClientCommandManager.literal( command.v2.ClientCommands.literal(""".splitlines():
     a,b=pair.split(' ',1)
     s=s.replace(a,b)
 s=s.replace('" to stop"),true);','" to stop"));')

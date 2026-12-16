@@ -28,6 +28,7 @@ WARNING- THIS MOD IS MADE WITH THE USE OF AI. I DO NOT KNOW HOW TO CODE IN JAVA.
 | 🗺️ **Flight plans** | Click waypoints or draw a path straight on Xaero's World Map. |
 | 💾 **Saved plans** | Save, cycle and reuse routes, stored per dimension in `config/elytra-cruise-plans`. |
 | 🛬 **Automatic landing** | Searches for a safe spot on dry land or still water, and climbs when the path needs it. |
+| 🆘 **Evacuation** | One command to escape a fight: takes off or boosts at once, dodges obsidian, end crystals, respawn anchors and lone blocks, flies far from enemies, then lands safely. |
 | 🚨 **Emergency landing** | Lands when elytra durability hits 40 and blocks a new launch. |
 | 🎚️ **Cruise panel** | Press <kbd>Q</kbd> to set cruise height from 100 to 700 (default 320). |
 | 🔍 **Debug view** | Overhead plot of the planner's search: rejected spots, options, predicted paths and target. |
@@ -48,6 +49,19 @@ With Xaero's World Map open:
 
 The first point is the start; the last is the landing spot.
 
+### 🆘 Evacuation
+
+| Trigger | Action |
+|:---:|---|
+| `/elyevac` | Evacuate now (also takes over a cruise in progress) |
+| `/elyevac stop` or <kbd>Q</kbd> | Cancel |
+| **EVACUATE** button | Same, from the cruise panel |
+| Evacuate key | Unbound by default — set it in Controls → Elytra Cruise |
+
+Evacuation aims away from every player not on your friends list (and from dangerous mobs and explosives), jumps and opens the elytra, and climbs to Y 320 (Y 118 in the Nether). Every tick it forecasts two seconds of flight and picks the path closest to "away and up" that touches nothing, keeping a margin around blocks and a wider one around end crystals, respawn anchors and TNT. It swaps an elytra on from your inventory if you're wearing a chestplate, refills rockets from your inventory, reopens the glide if it's knocked out, and ignores the durability floor that normally forces a landing.
+
+Once it's 400+ blocks from where it started, with no enemy within 160 blocks, it hands over to the normal landing (pad search, threat checks, retreats). If that landing fails while you're still in the air, it evacuates another 250 blocks and tries again. It ends only when you cancel it, after you land, or if it runs out of rockets on the ground. In the Nether it doesn't land on its own: it leaves you gliding under the roof.
+
 ## 📦 Installation
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.16.0+ and [Fabric API](https://modrinth.com/mod/fabric-api).
@@ -61,7 +75,7 @@ The first point is the start; the last is the landing spot.
 
 ## ⚠️ Notes
 
-Landing checks were tested with offline simulations, not live servers. A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
+Landing and evacuation checks were tested with offline simulations, not live servers (evacuation: `source/tests/evac-sim-1.0.24.log`). A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
 
 ## 🛠️ Building
 
