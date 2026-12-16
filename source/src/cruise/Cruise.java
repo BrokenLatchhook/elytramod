@@ -751,7 +751,7 @@ public class Cruise implements ClientModInitializer {
         if(evac){
             // Never let an unexpected error end an evacuation: log it and plan afresh next tick.
             try{evacTick(c);}
-            catch(RuntimeException e){System.err.println("[Cruise] Evacuation tick: "+e);evacPilot.reset();}
+            catch(RuntimeException|LinkageError e){System.err.println("[Cruise] Evacuation tick: "+e);evacPilot.reset();}
             return;
         }
         if(stage==Stage.PITSTOP){last=p.getPos();reroute=false;service(c);return;}
