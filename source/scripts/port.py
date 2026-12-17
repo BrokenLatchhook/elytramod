@@ -175,6 +175,11 @@ s=re.sub(r',0x([0-9a-f]{6})\)',r',0xff\1)',s)
 (d/'Cruise.java').write_text(s)
 s=s.replace("c.gui.hud.getChat().addMessage(","if(c.player!=null)c.player.sendSystemMessage(").replace('BLOCK_NOTE_BLOCK_PLING','NOTE_BLOCK_PLING').replace('horizontalLength()','horizontalDistance()')
 if v=='26.3':s=s.replace('Type.KEYSYM','Type.KEYBOARD')
+# 26.3 replaced GLFW with SDL (no org.lwjgl.glfw at runtime): use Minecraft's own input constants and SDL window calls.
+if v=='26.3':s=s.replace('import org.lwjgl.glfw.GLFW;\n','').replace('GLFW.glfwGetKey(c.getWindow().handle(),GLFW.GLFW_KEY_Q)==GLFW.GLFW_PRESS','InputConstants.isKeyDown(InputConstants.KEY_Q)').replace('GLFW.glfwGetKey(win,GLFW.GLFW_KEY_1+i)==1','InputConstants.isKeyDown(InputConstants.KEY_1+i)')
+if v=='26.3':s=s.replace('GLFW.glfwRequestWindowAttention(window);\n            GLFW.glfwRestoreWindow(window);\n            GLFW.glfwFocusWindow(window);','try{org.lwjgl.sdl.SDLVideo.SDL_FlashWindow(window,org.lwjgl.sdl.SDLVideo.SDL_FLASH_UNTIL_FOCUSED);org.lwjgl.sdl.SDLVideo.SDL_RestoreWindow(window);org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(window);}catch(LinkageError e){}')
+if v=='26.3':s=s.replace('GLFW.GLFW_KEY_UNKNOWN','InputConstants.UNKNOWN.getValue()').replace('GLFW.GLFW_KEY_Q','InputConstants.KEY_Q').replace('GLFW.GLFW_PRESS','InputConstants.PRESS').replace('GLFW.GLFW_RELEASE','InputConstants.RELEASE')
+if v=='26.3' and 'GLFW' in s:raise SystemExit('26.3 port: GLFW still referenced')
 for color in ('RED','GREEN','LIME'):
     s=s.replace('Items.'+color+'_STAINED_GLASS_PANE','Items.STAINED_GLASS_PANE.'+color.lower()+'()')
 (d/'Cruise.java').write_text(s)
