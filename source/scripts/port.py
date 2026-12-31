@@ -74,8 +74,8 @@ net.minecraft.enchantment net.minecraft.world.item.enchantment
 .getScaledWidth() .getGuiScaledWidth()
 .mouse; .mouseHandler;
 .mouse) .mouseHandler)
-,1,GLFW.GLFW_RELEASE,0 ,new MouseButtonInfo(1,0),GLFW.GLFW_RELEASE
-,1,GLFW.GLFW_PRESS,0 ,new MouseButtonInfo(1,0),GLFW.GLFW_PRESS
+,1,GLFW.GLFW_RELEASE,0 ,new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT,0),GLFW.GLFW_RELEASE
+,1,GLFW.GLFW_PRESS,0 ,new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT,0),GLFW.GLFW_PRESS
 .currentScreen .gui.screen()
 .useKey .keyUse
 .sneakKey .keyShift
@@ -101,7 +101,7 @@ mc().world mc().level
 Text. Component.
 DataComponentTypes DataComponents
 .getEquippedStack( .getItemBySlot(
-.matchesMouse(1) .matches(InputConstants.Type.MOUSE.getOrCreate(1))
+.matchesMouse(1) .matches(InputConstants.Type.MOUSE.getOrCreate(InputConstants.MOUSE_BUTTON_RIGHT))
 .setScreen( .gui.setScreen(
 .matchesKey(GLFW.GLFW_KEY_Q,0) .matches(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_Q))
 .isTouchingWaterOrRain() .isInWaterOrRain()
@@ -175,6 +175,7 @@ s=re.sub(r',0x([0-9a-f]{6})\)',r',0xff\1)',s)
 (d/'Cruise.java').write_text(s)
 s=s.replace("c.gui.hud.getChat().addMessage(","if(c.player!=null)c.player.sendSystemMessage(").replace('BLOCK_NOTE_BLOCK_PLING','NOTE_BLOCK_PLING').replace('horizontalLength()','horizontalDistance()')
 if v=='26.3':s=s.replace('Type.KEYSYM','Type.KEYBOARD')
+# The right mouse button is 1 in 26.2 and 3 in 26.3, so the pairs above use InputConstants.MOUSE_BUTTON_RIGHT.
 # 26.3 replaced GLFW with SDL (no org.lwjgl.glfw at runtime): use Minecraft's own input constants and SDL window calls.
 if v=='26.3':s=s.replace('import org.lwjgl.glfw.GLFW;\n','').replace('GLFW.glfwGetKey(c.getWindow().handle(),GLFW.GLFW_KEY_Q)==GLFW.GLFW_PRESS','InputConstants.isKeyDown(InputConstants.KEY_Q)').replace('GLFW.glfwGetKey(win,GLFW.GLFW_KEY_1+i)==1','InputConstants.isKeyDown(InputConstants.KEY_1+i)')
 if v=='26.3':s=s.replace('GLFW.glfwRequestWindowAttention(window);\n            GLFW.glfwRestoreWindow(window);\n            GLFW.glfwFocusWindow(window);','try{org.lwjgl.sdl.SDLVideo.SDL_FlashWindow(window,org.lwjgl.sdl.SDLVideo.SDL_FLASH_UNTIL_FOCUSED);org.lwjgl.sdl.SDLVideo.SDL_RestoreWindow(window);org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(window);}catch(LinkageError e){}')
