@@ -32,7 +32,10 @@ WARNING- THIS MOD IS MADE WITH THE USE OF AI. I DO NOT KNOW HOW TO CODE IN JAVA.
 | 🛬 **Automatic landing** | Searches for a safe spot on dry land or still water, and climbs when the path needs it. |
 | 🆘 **Evacuation** | One command to escape a fight: takes off or boosts at once, dodges obsidian, end crystals, respawn anchors and lone blocks, flies far from enemies, then lands safely. |
 | 🚨 **Emergency landing** | Lands when elytra durability hits 40 and blocks a new launch. |
-| 🎚️ **Cruise panel** | Press <kbd>Q</kbd> to set cruise height from 100 to 700 (default 320). Height, Turbo, Riptide, Humanize, the restock amount and the hold radius are remembered between restarts. |
+| 🍃 **Eco mode** | Play something else while you fly: tabbed out, the flight goes on but the world is drawn only once a second. |
+| 🔔 **Notifications** | Desktop notifications when a flight lands, stops, evacuates or needs you. |
+| 📒 **Flight log** | Every flight's distance, time, rockets and how it ended, with totals. |
+| 🎚️ **Cruise panel** | Press <kbd>Q</kbd> to set cruise height from 100 to 700 (default 320). Height, Turbo, Riptide, Humanize, the restock amount, the hold radius, Eco mode and Notifications are remembered between restarts. |
 | 🔍 **Debug view** | Overhead plot of the planner's search: rejected spots, options, predicted paths and target. |
 
 ## 🎮 Controls
@@ -66,6 +69,18 @@ A hold climbs on one rocket and glides back down, so it drifts between the cruis
 
 **Resume** in the cruise panel or `/elyresume` flies the last unfinished route on. It continues with the point the flight was heading for, or a later one if you have moved much closer to that part of the route. It is offered only in the world or server and dimension the route was started in, and is forgotten once the route lands at its end.
 
+### 🍃 While you're away
+
+Both are off at first; turn them on under **More** in the cruise panel. With either one on, tabbing out no longer opens the pause menu during a flight, which would stop it.
+
+**Eco mode** makes room for another game on the same PC. While Minecraft is in the background, it draws the world once a second instead of every frame, also when you aren't flying. With Minecraft in front, flights run at up to 30 FPS. The flight itself works as always, 20 times a second. View distance isn't changed, because the flight reads the terrain from loaded chunks. Replays are always drawn in full. Other mods' own background work, such as Distant Horizons building far terrain, isn't limited.
+
+**Notifications** tell you when a flight lands, stops, evacuates, starts or ends a pitstop, starts or ends a hold, calls off a landing, or has an emergency. Stopping a flight yourself sends none. With them on, Minecraft stays in the background when a flight ends, and comes to the front by itself only if the flight stops in the air and you have to take control. Turning them on sends a test notification; if you don't see it, allow notifications in your system settings (on a Mac they come from Script Editor). Windows can hold notifications back while you play in full screen. On Linux they need `notify-send`.
+
+### 📒 Flight log
+
+**More → Flight log** in the cruise panel shows your totals and past flights. The log is kept on your computer only, in `config/elytra-cruise-flight-log.csv`, which opens in any spreadsheet; it includes the server or world each flight was in. Bailout tests and takeoffs that never left the ground aren't logged.
+
 ### 🆘 Evacuation
 
 | Trigger | Action |
@@ -92,7 +107,7 @@ Once it's 400+ blocks from where it started, with no enemy within 160 blocks, it
 
 ## ⚠️ Notes
 
-Landing and evacuation checks were tested with offline simulations, not live servers (evacuation: `source/tests/evac-sim-1.0.24.log`). Holding and resuming were also flown in a singleplayer test world on 1.21.4, 26.2 and 26.3, but not on a live server. A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
+Landing and evacuation checks were tested with offline simulations, not live servers (evacuation: `source/tests/evac-sim-1.0.24.log`). Holding, resuming, Eco mode, the flight log and what notifications say were also tested in a singleplayer world on 1.21.4, 26.2 and 26.3, but not on a live server. Showing notifications was tried on a Mac only. A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
 
 ## 🔌 API for other mods
 

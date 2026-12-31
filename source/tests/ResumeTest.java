@@ -58,12 +58,12 @@ class ResumeTest {
 
         var prefs=dir.resolve("config").resolve("flight.properties");
         assert Prefs.load(prefs).equals(Prefs.USUAL) && Prefs.USUAL.altitude()==320 && Prefs.USUAL.restock()==20;
-        var mine=new Prefs(455,true,true,true,64,120);
+        var mine=new Prefs(455,true,true,true,64,120,true,true);
         mine.save(prefs);assert Prefs.load(prefs).equals(mine);
         // Values out of range are pulled in, unreadable ones fall back one by one.
-        assert new Prefs(5,false,false,false,0,1).equals(new Prefs(100,false,false,false,1,Loiter.MIN));
+        assert new Prefs(5,false,false,false,0,1,false,true).equals(new Prefs(100,false,false,false,1,Loiter.MIN,false,true));
         Files.writeString(prefs,"altitude=abc\nturbo=TRUE\nrestock=99999\nholdRadius= 60 \n");
-        assert Prefs.load(prefs).equals(new Prefs(320,true,false,false,999,60));
+        assert Prefs.load(prefs).equals(new Prefs(320,true,false,false,999,60,false,false));
         Files.writeString(prefs,"altitude=\\u00zz");
         boolean damaged=false;
         try{Prefs.load(prefs);}catch(java.io.IOException e){damaged=true;}

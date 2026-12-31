@@ -5,8 +5,8 @@ import java.nio.file.*;
 import java.util.Properties;
 
 /** Flight settings kept between restarts, in config/elytra-cruise-flight.properties. Free of game types. */
-record Prefs(int altitude,boolean turbo,boolean riptide,boolean humanize,int restock,int holdRadius){
-    static final Prefs USUAL=new Prefs(320,false,false,false,20,Loiter.USUAL);
+record Prefs(int altitude,boolean turbo,boolean riptide,boolean humanize,int restock,int holdRadius,boolean eco,boolean alerts){
+    static final Prefs USUAL=new Prefs(320,false,false,false,20,Loiter.USUAL,false,false);
 
     Prefs{
         altitude=clamp(altitude,100,700);
@@ -22,13 +22,14 @@ record Prefs(int altitude,boolean turbo,boolean riptide,boolean humanize,int res
         try(var in=Files.newBufferedReader(file)){p.load(in);}
         catch(IllegalArgumentException e){throw new IOException("Damaged settings file",e);}
         return new Prefs(number(p,"altitude",USUAL.altitude),flag(p,"turbo"),flag(p,"riptide"),flag(p,"humanize"),
-            number(p,"restock",USUAL.restock),number(p,"holdRadius",USUAL.holdRadius));
+            number(p,"restock",USUAL.restock),number(p,"holdRadius",USUAL.holdRadius),flag(p,"eco"),flag(p,"notifications"));
     }
     void save(Path file)throws IOException{
         var p=new Properties();
         p.setProperty("altitude",""+altitude);
         p.setProperty("turbo",""+turbo);p.setProperty("riptide",""+riptide);p.setProperty("humanize",""+humanize);
         p.setProperty("restock",""+restock);p.setProperty("holdRadius",""+holdRadius);
+        p.setProperty("eco",""+eco);p.setProperty("notifications",""+alerts);
         Files.createDirectories(file.toAbsolutePath().getParent());
         try(var out=Files.newBufferedWriter(file)){p.store(out,"Elytra Cruise flight settings");}
     }

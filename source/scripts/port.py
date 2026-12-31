@@ -12,7 +12,7 @@ f.write_text(json.dumps(j))
 f=r/'assets/cruise/lang/en_us.json'
 f.write_text(f.read_text().replace('category.cruise','key.category.cruise.controls'))
 src=Path('src/cruise')
-for name in ['Shop.java','Pitstop.java','Threat.java','Eta.java','Rules.java','Nav.java','Plans.java','Corridor.java','LowRoute.java','MouseAim.java','Trace.java','Glide.java','Ground.java','Foresight.java','Pads.java','Descent.java','Evac.java','Loiter.java','Prefs.java','Resume.java','CruiseApi.java','ApiBridge.java']:shutil.copy(src/name,d/name)
+for name in ['Shop.java','Pitstop.java','Threat.java','Eta.java','Rules.java','Nav.java','Plans.java','Corridor.java','LowRoute.java','MouseAim.java','Trace.java','Glide.java','Ground.java','Foresight.java','Pads.java','Descent.java','Evac.java','Loiter.java','Prefs.java','Resume.java','FlightLog.java','Notify.java','Eco.java','CruiseApi.java','ApiBridge.java']:shutil.copy(src/name,d/name)
 (d/'Correction.java').write_text((src/'Correction.java').read_text().replace('client.network.ClientPlayNetworkHandler','client.multiplayer.ClientPacketListener').replace('ClientPlayNetworkHandler','ClientPacketListener').replace('method_11157','handleMovePlayer'))
 (d/'MouseClick.java').write_text((src/'MouseClick.java').read_text().replace('client.Mouse;', 'client.MouseHandler;').replace('Mouse.class','MouseHandler.class').replace('method_1601','onButton').replace('int button,int action,int mods','net.minecraft.client.input.MouseButtonInfo button,int action'))
 camera=(src/'ViewMotion.java').read_text().replace('net.minecraft.client.render.Camera','net.minecraft.client.Camera').replace('method_19325','setRotation').replace('camera.isThirdPerson()', 'camera.isDetached()').replace('camera.getFocusedEntity()', 'camera.entity()').replace('camera.getLastTickDelta()', 'cruise$partial')
@@ -23,6 +23,11 @@ camera=camera.replace('abstract class ViewMotion {',"""abstract class ViewMotion
         cruise$partial=delta;
     }""")
 (d/'ViewMotion.java').write_text(camera)
+# 26.x has no single call that draws a frame, so there the whole frame is left out, with its limiter kept.
+(d/'Frames.java').write_text((src/'Frames.java').read_text().replace('client.render.GameRenderer','client.Minecraft').replace('GameRenderer.class','Minecraft.class').replace('method_3192','renderFrame')
+    .replace('if(Cruise.skipFrame())ci.cancel();','if(Cruise.skipFrame()){net.minecraft.client.FramerateLimiter.limitDisplayFPS(Cruise.frameCap(260));ci.cancel();}'))
+(d/'FrameCap.java').write_text((src/'FrameCap.java').read_text().replace('net.minecraft.client.option.InactivityFpsLimiter','com.mojang.blaze3d.platform.FramerateLimitTracker').replace('InactivityFpsLimiter','FramerateLimitTracker').replace('method_61937','getFramerateLimit'))
+(d/'StayOpen.java').write_text((src/'StayOpen.java').read_text().replace('MinecraftClient','Minecraft').replace('method_20539','pauseGame'))
 s=(src/'Cruise.java').read_text()
 s=s[:s.index('import net.fabricmc.fabric.api.client.keybinding')]+'''import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.*;
@@ -46,6 +51,7 @@ import net.minecraft.client.input.MouseButtonInfo;
 import com.mojang.blaze3d.platform.InputConstants;
 '''+s[s.index('import org.lwjgl'):]
 for pair in """MinecraftClient Minecraft
+net.minecraft.client.gui.screen.DeathScreen net.minecraft.client.gui.screens.DeathScreen
 KeyBinding KeyMapping
 .getPlayers() .players()
 .getUuid() .getUUID()
@@ -152,6 +158,10 @@ super.render( super.extractRenderState(
 .drawCenteredTextWithShadow( .centeredText(
 .drawTextWithShadow( .text(
 .trimToWidth( .plainSubstrByWidth(
+font.getWidth( font.width(
+clearAndInit() rebuildWidgets()
+.getOverlay() .gui.overlay()
+mc().level.runQueuedChunkUpdates();mc().level.getLightingProvider().doLightUpdates(); mc().level.update();
 net.minecraft.registry.Registries.ITEM.getId( net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(
 .getName().getString() .getHoverName().getString()
 hasAnyEnchantmentsWith( has(
@@ -182,7 +192,7 @@ if v=='26.3':s=s.replace('Type.KEYSYM','Type.KEYBOARD')
 # The right mouse button is 1 in 26.2 and 3 in 26.3, so the pairs above use InputConstants.MOUSE_BUTTON_RIGHT.
 # 26.3 replaced GLFW with SDL (no org.lwjgl.glfw at runtime): use Minecraft's own input constants and SDL window calls.
 if v=='26.3':s=s.replace('import org.lwjgl.glfw.GLFW;\n','').replace('GLFW.glfwGetKey(c.getWindow().handle(),GLFW.GLFW_KEY_Q)==GLFW.GLFW_PRESS','InputConstants.isKeyDown(InputConstants.KEY_Q)').replace('GLFW.glfwGetKey(win,GLFW.GLFW_KEY_1+i)==1','InputConstants.isKeyDown(InputConstants.KEY_1+i)')
-if v=='26.3':s=s.replace('GLFW.glfwRequestWindowAttention(window);\n            GLFW.glfwRestoreWindow(window);\n            GLFW.glfwFocusWindow(window);','try{org.lwjgl.sdl.SDLVideo.SDL_FlashWindow(window,org.lwjgl.sdl.SDLVideo.SDL_FLASH_UNTIL_FOCUSED);org.lwjgl.sdl.SDLVideo.SDL_RestoreWindow(window);org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(window);}catch(LinkageError e){}')
+if v=='26.3':s=s.replace('GLFW.glfwRequestWindowAttention(window);\n            GLFW.glfwRestoreWindow(window);\n            GLFW.glfwFocusWindow(window);','try{org.lwjgl.sdl.SDLVideo.SDL_FlashWindow(window,org.lwjgl.sdl.SDLVideo.SDL_FLASH_UNTIL_FOCUSED);org.lwjgl.sdl.SDLVideo.SDL_RestoreWindow(window);org.lwjgl.sdl.SDLVideo.SDL_RaiseWindow(window);}catch(LinkageError e){}').replace('GLFW.glfwRequestWindowAttention(window);','try{org.lwjgl.sdl.SDLVideo.SDL_FlashWindow(window,org.lwjgl.sdl.SDLVideo.SDL_FLASH_BRIEFLY);}catch(LinkageError e){}')
 if v=='26.3':s=s.replace('GLFW.GLFW_KEY_UNKNOWN','InputConstants.UNKNOWN.getValue()').replace('GLFW.GLFW_KEY_Q','InputConstants.KEY_Q').replace('GLFW.GLFW_PRESS','InputConstants.PRESS').replace('GLFW.GLFW_RELEASE','InputConstants.RELEASE')
 if v=='26.3' and 'GLFW' in s:raise SystemExit('26.3 port: GLFW still referenced')
 for color in ('RED','GREEN','LIME'):
