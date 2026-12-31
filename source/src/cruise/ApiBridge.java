@@ -27,6 +27,7 @@ public final class ApiBridge {
         if(Cruise.evac || Cruise.evacLanding)return Mode.EVACUATION;
         if(Cruise.airshow || Cruise.showLanding)return Mode.AIRSHOW;
         if(Cruise.stage==Cruise.Stage.PITSTOP || Cruise.pitLanding())return Mode.PITSTOP;
+        if(Cruise.holding)return Mode.HOLD;
         return Cruise.route.isEmpty()?Mode.CRUISE:Mode.ROUTE;
     }
     public static String stage(){
@@ -84,6 +85,39 @@ public final class ApiBridge {
         Cruise.finishShow();
         return Cruise.active?ok("Airshow finished • landing near start"):fail(Cruise.status);
     }
+    public static String[] hold(int x,int z){
+        var busy=idle();
+        if(busy!=null)return busy;
+        Cruise.testMode=false;
+        Cruise.holdAt(x,z);
+        return Cruise.active?ok("Holding at X "+x+" Z "+z):fail(Cruise.status);
+    }
+    public static String[] holdHere(){
+        if(!Cruise.inGame())return fail("Not in a world");
+        if(Cruise.circling())return fail("Already holding");
+        if(!Cruise.active)Cruise.testMode=false;
+        Cruise.holdHere();
+        return Cruise.active && Cruise.holding?ok("Holding here"):fail(Cruise.active?"Can't hold right now":Cruise.status);
+    }
+    public static String[] endHold(){
+        if(!Cruise.circling())return fail("Not holding");
+        Cruise.endHold("");
+        return ok("Hold ended • landing");
+    }
+    public static String[] flyOn(){
+        if(!Cruise.circling())return fail("Not holding");
+        if(!Cruise.heldFlight)return fail("No flight to continue");
+        Cruise.flyOn();
+        return ok("Flying on");
+    }
+    public static boolean canResume(){return Cruise.canResume();}
+    public static String[] resume(){
+        var busy=idle();
+        if(busy!=null)return busy;
+        Cruise.testMode=false;
+        Cruise.resumeRoute();
+        return Cruise.active?ok("Resuming route"):fail(Cruise.status);
+    }
     public static String[] evacuate(){
         if(!Cruise.inGame())return fail("Not in a world");
         if(Cruise.active && Cruise.evac)return fail("Already evacuating");
@@ -102,26 +136,28 @@ public final class ApiBridge {
     public static int cruiseAltitude(){return Cruise.cruiseY;}
     public static boolean setCruiseAltitude(int y){
         if(Cruise.active)return false;
-        Cruise.cruiseY=y;
+        Cruise.cruiseY=y;Cruise.savePrefs();
         return true;
     }
     public static boolean riptide(){return Cruise.riptide;}
     public static boolean setRiptide(boolean on){
         if(Cruise.active)return false;
-        Cruise.riptide=on;
+        Cruise.riptide=on;Cruise.savePrefs();
         return true;
     }
     public static boolean turbo(){return Cruise.turbo;}
-    public static void setTurbo(boolean on){Cruise.turbo=on;}
+    public static void setTurbo(boolean on){Cruise.turbo=on;Cruise.savePrefs();}
     public static boolean humanize(){return Cruise.humanizer;}
     public static void setHumanize(boolean on){
         if(Cruise.humanizer!=on)Cruise.aimMouse.reset();
-        Cruise.humanizer=on;
+        Cruise.humanizer=on;Cruise.savePrefs();
     }
     public static boolean rocketShop(){return Cruise.shop;}
     public static void setRocketShop(boolean on){Cruise.shop=on;}
     public static int restockAt(){return Cruise.limit;}
-    public static void setRestockAt(int n){Cruise.limit=n;}
+    public static void setRestockAt(int n){Cruise.limit=n;Cruise.savePrefs();}
+    public static int holdRadius(){return Cruise.holdRadius;}
+    public static void setHoldRadius(int r){Cruise.holdRadius=r;Cruise.savePrefs();}
     public static boolean debugOverlay(){return Trace.on;}
     public static void setDebugOverlay(boolean on){Trace.on=on;}
 

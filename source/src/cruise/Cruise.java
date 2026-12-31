@@ -65,8 +65,19 @@ public class Cruise implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((g,delta)->plot(g));
         loadFriends();
         loadPitstop();
+        loadPrefs();
+        loadUnfinished();
         key=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.cruise.controls",GLFW.GLFW_KEY_Q,"category.cruise"));
         evacKey=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.cruise.evac",GLFW.GLFW_KEY_UNKNOWN,key.getCategory()));
+        holdKey=KeyBindingHelper.registerKeyBinding(new KeyBinding("key.cruise.hold",GLFW.GLFW_KEY_UNKNOWN,key.getCategory()));
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->dispatcher.register(
+            net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("elyhold")
+                .executes(ctx->{mc().execute(Cruise::holdHere);return 1;})
+                .then(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("land")
+                    .executes(ctx->{mc().execute(()->{if(circling())endHold("");else notice("Not holding");});return 1;}))));
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->dispatcher.register(
+            net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("elyresume")
+                .executes(ctx->{mc().execute(()->{if(active)notice("Already flying");else{resumeRoute();if(!active)notice(status);}});return 1;})));
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher,access)->dispatcher.register(
             net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("elyevac")
                 .executes(ctx->{mc().execute(Cruise::evacuate);return 1;})
@@ -175,6 +186,8 @@ public class Cruise implements ClientModInitializer {
         shop=false;
         if(order!=null){endOrder();phase=0;}
         pitPending=pitAway=relocating=false;pitRoute=List.of();
+        clearHold();
+        saveUnfinished();
         restoreSlot();
         status=reason;
         var c=mc();
@@ -542,7 +555,7 @@ public class Cruise implements ClientModInitializer {
         if(++elapsed>1200 || ramp==null && !retreat){
             stop("Climb path blocked or timed out");return;
         }
-        if(elapsed%20==1)p.sendMessage(Text.literal((stage==Stage.ESCAPE?"§6Retreat":"§bClimb")+" • Y "+p.getBlockY()+" / "+Math.round(returnY)+" • "+key.getBoundKeyLocalizedText().getString()+(airshow?" to land":" to stop")),true);
+        if(elapsed%20==1)p.sendMessage(Text.literal((stage==Stage.ESCAPE?"§6Retreat":"§bClimb")+" • Y "+p.getBlockY()+" / "+Math.round(returnY)+" • "+key.getBoundKeyLocalizedText().getString()+(airshow || circling()?" to land":" to stop")),true);
         if(p.getPitch()>(passing?-32:retreat?-22:divert?-35:-62))return;
         if(elapsed==6 && launching && p.getVelocity().y<0.1)boostWait=0;
         if(--boostWait>0 && (p.getVelocity().y>0.25 || boostWait>10))return;
@@ -603,6 +616,8 @@ public class Cruise implements ClientModInitializer {
         descent.destX=destX;descent.destZ=destZ;descent.rejected=rejected;
         var step=descent.tick(GROUND,body(),p.isOnGround(),p.isGliding(),p.isTouchingWater(),Cruise::threats,bail,awayYaw(),rockets(Foresight.FIRE));
         if(descent.note!=null)notice(descent.note);
+        if((step==Descent.Step.WATER || step==Descent.Step.LANDED || step==Descent.Step.GROUND) &&
+            !emergency && !pitLanding() && !evacLanding && !route.isEmpty() && leg+1>=route.size())forgetRoute();
         switch(step){
             case WATER -> stop(pitLanding()?"Pitstop • water landing • swim to shore":"Water landing • swim to shore");
             case LANDED, GROUND -> {
@@ -652,7 +667,7 @@ public class Cruise implements ClientModInitializer {
         release();restoreSlot();jump(false);aimMouse.reset();
         prepare=verify=elapsed=boostWait=glideLoss=0;
         leveling=launching=false;
-        notice("Obstacle • clearing at Y "+Math.round(returnY));
+        if(!circling())notice("Obstacle • clearing at Y "+Math.round(returnY));
         vertical();
     }
     static void highRoute(){
@@ -666,15 +681,21 @@ public class Cruise implements ClientModInitializer {
     static List<Point> route=List.of();
     static int leg;
     static void start(boolean exhibition){start(exhibition,List.of());}
-    static void start(boolean exhibition,List<Point> plan){
-        aimMouse.reset();obstacleClimb=false;low=cruiseY<320 && !exhibition;terrainRoute=new LowRoute(cruiseY);terrainYaw=Float.NaN;emergency=false;route=List.copyOf(plan);leg=0;
+    static void start(boolean exhibition,List<Point> plan){start(exhibition,plan,0,false,x,z);}
+    /** @param first index of the route point to fly to first; toX and toZ count only without a route */
+    static void start(boolean exhibition,List<Point> plan,int first,boolean hold,int toX,int toZ){
+        aimMouse.reset();obstacleClimb=false;low=cruiseY<320 && !exhibition;terrainRoute=new LowRoute(cruiseY);terrainYaw=Float.NaN;emergency=false;route=List.copyOf(plan);leg=first;
+        clearHold();
         var p=mc().player;
-        airshow=exhibition;showLanding=simulatedEscape=false;testCycles=0;hazard=false;destX=x;destZ=z;
-        if(!route.isEmpty()){destX=route.get(0).x;destZ=route.get(0).z;}
+        airshow=exhibition;showLanding=simulatedEscape=false;testCycles=0;hazard=false;destX=toX;destZ=toZ;
+        if(!route.isEmpty()){destX=route.get(leg).x;destZ=route.get(leg).z;}
         int terrain=airshow?floorY(p.getBlockX(),p.getBlockZ()):0;
         if(airshow && (terrain==Integer.MAX_VALUE || terrain<=-64)){status="Airshow needs loaded terrain.";return;}
         show=airshow?new Rules.Show(p.getX(),p.getZ(),terrain):null;
         double target=airshow?terrain+170:cruiseY;
+        // A low hold that starts at its point climbs over everything on the circle at once.
+        Loiter ring=null;
+        if(hold && low && Loiter.reached(distance(),holdRadius)){ring=circle();target=ring.floor(cruiseY);}
         boolean launch=airshow?(p.isOnGround() || p.isGliding() && p.getY()<target-25):(takeoff || !route.isEmpty()) && (p.isOnGround() || p.isGliding() && p.getY()<cruiseY);
         if(!launch && (!p.isGliding() || p.isOnGround() || !airshow && p.getY()<cruiseY)){status="Stand on the ground or glide to start.";return;}
         if(launch && p.isTouchingWater()){
@@ -686,8 +707,12 @@ public class Cruise implements ClientModInitializer {
         if(launch && count()<Math.max(3,Math.ceil((target-p.getY())/20)) && !p.isCreative()){
             status="Bring more rockets for the climb.";return;
         }
+        if(hold && !p.isCreative()){
+            int need=holdReserve()+4+(launch?(int)Math.ceil(Math.max(0,target-p.getY())/20):0);
+            if(count()<need){status="Holding needs "+need+" rockets, you have "+count()+".";return;}
+        }
         if(!mc().options.useKey.matchesMouse(1)){status="Bind Use Item to right-click first.";return;}
-        if(!airshow && !testMode && route.isEmpty() && distance()<=32){status="Already within 32 blocks.";return;}
+        if(!airshow && !testMode && !hold && route.isEmpty() && distance()<=32){status="Already within 32 blocks.";return;}
         var wings=p.getEquippedStack(EquipmentSlot.CHEST);
         if(!wings.isOf(Items.ELYTRA)||Rules.lowWings(wings.getMaxDamage()-wings.getDamage())){
             status="Need more than 40 elytra durability.";return;
@@ -711,6 +736,8 @@ public class Cruise implements ClientModInitializer {
         launchWait=elapsed=boostWait=0;returnY=height;
         Trace.begin(p.getX(),p.getZ(),120,false);
         if(launch)status="Checking climb corridor.";
+        holding=hold;loiter=ring;
+        if(!route.isEmpty())rememberRoute();
         active=true;
         mc().setScreen(null);
         ApiBridge.started();
@@ -741,8 +768,11 @@ public class Cruise implements ClientModInitializer {
         boolean evacPressed=false;
         while(evacKey.wasPressed())evacPressed=true;
         if(evacPressed && p!=null){evacuate();return;}
+        boolean holdPressed=false;
+        while(holdKey.wasPressed())holdPressed=true;
+        if(holdPressed && !pressed && p!=null && c.currentScreen==null){holdHere();return;}
         if(pressed){
-            if(active){if(airshow)finishShow();else stop("Manual stop");return;}
+            if(active){if(airshow)finishShow();else if(circling())endHold("");else stop("Manual stop");return;}
             if(p!=null && c.currentScreen==null)c.setScreen(new Panel());
         }
         if(planning!=null && (c.currentScreen==null || c.currentScreen instanceof Panel))planning=null;
@@ -804,6 +834,8 @@ public class Cruise implements ClientModInitializer {
             stop("Glide interrupted");return;
         }
         grace=glideLoss=0;
+        if(holding && holdTick())return;
+        boolean circling=circling();
         if(Trace.on && !low){
             Trace.begin(p.getX(),p.getZ(),120,false);
             Trace.origin(p.getX(),p.getY(),p.getZ());
@@ -811,8 +843,11 @@ public class Cruise implements ClientModInitializer {
             Trace.point(p.getX()+(destX-p.getX())*factor,height,p.getZ()+(destZ-p.getZ())*factor,3,1,true);Trace.pad(destX,destZ,6);
         }
         if(low && phase==0 && c.currentScreen==null && !c.options.sneakKey.isPressed()){
-            if(ticks%3==0 || !Float.isFinite(terrainYaw)){
-                float toward=Rules.heading(destX-p.getX(),destZ-p.getZ());
+            // On a surveyed ring the hold height already clears everything: no detours.
+            boolean covered=circling && loiter.covered(p.getX(),p.getZ());
+            if(covered){height=loiter.floor(cruiseY);terrainYaw=holdYaw;}
+            else if(ticks%3==0 || !Float.isFinite(terrainYaw)){
+                float toward=circling?holdYaw:Rules.heading(destX-p.getX(),destZ-p.getZ());
                 terrainYaw=terrainRoute.choose(Cruise::floorY,p.getX(),p.getY(),p.getZ(),p.getVelocity().horizontalLength(),p.getYaw(),toward);
                 boolean blocked=!Float.isFinite(terrainYaw) || ticks-progress>90;
                 if(blocked || terrainRoute.desiredY>cruiseY){
@@ -825,8 +860,8 @@ public class Cruise implements ClientModInitializer {
                     }
                 }
             }
-            if(p.getY()<cruiseY-8){
-                stage=Stage.CLIMB;returnY=cruiseY;leveling=launching=false;
+            if(p.getY()<(covered?height:cruiseY)-8){
+                stage=Stage.CLIMB;returnY=covered?height:cruiseY;leveling=launching=false;
                 elapsed=boostWait=glideLoss=0;release();restoreSlot();prepare=verify=0;vertical();return;
             }
         }
@@ -841,7 +876,7 @@ public class Cruise implements ClientModInitializer {
             phase=prepare=verify=settle=elapsed=boostWait=glideLoss=0;
             launching=leveling=false;
             stage=Stage.CLIMB;returnY=Math.max(320,height);
-            notice("Recovering altitude • Y "+Math.round(returnY));
+            if(!circling)notice("Recovering altitude • Y "+Math.round(returnY));
             vertical();return;
         }
         if(!charging && prepare==0 && oldSlot>=0 && --restore<=0)restoreSlot();
@@ -854,9 +889,10 @@ public class Cruise implements ClientModInitializer {
             Point next=route.get(++leg);
             destX=next.x;destZ=next.z;
             best=distance();progress=ticks;eta=new Eta();
+            reachedLeg();
             notice("Flight plan • "+(leg+1)+"/"+route.size()+" • X "+destX+" Z "+destZ);
         }
-        if(!airshow && leg+1>=route.size() && distance()<=32 && phase==0){
+        if(!airshow && !holdFlying() && leg+1>=route.size() && distance()<=32 && phase==0){
             if(!land && route.isEmpty() && !emergency && !testMode && !showLanding && !pitLanding()){stop("Destination reached • take control");return;}
             if(c.currentScreen!=null || c.options.sneakKey.isPressed() || c.options.useKey.isPressed() || charging){
                 stop("Arrival interrupted");return;
@@ -895,7 +931,8 @@ public class Cruise implements ClientModInitializer {
         }
         if(phase!=0){
             // No rockets while a menu is open: hold a shallow glide toward the target.
-            if(!airshow)steer(Rules.heading(destX-p.getX(),destZ-p.getZ()),-3,4,3);
+            if(circling)steer(holdYaw,-3,7,3);
+            else if(!airshow)steer(Rules.heading(destX-p.getX(),destZ-p.getZ()),-3,4,3);
             int bought=market(c);
             if(bought==INTERRUPTED){stop("Flight interrupted");return;}
             if(bought==Shop.WAIT)return;
@@ -907,7 +944,7 @@ public class Cruise implements ClientModInitializer {
             stop("Flight interrupted");return;
         }
         ticks++;
-        double d=airshow?Double.POSITIVE_INFINITY:distance();
+        double d=airshow || circling?Double.POSITIVE_INFINITY:distance();
         if(d<best-3){best=d;progress=ticks;}
         if(!airshow && ticks-progress>120){stop("No progress toward destination");return;}
         int n=count();
@@ -923,12 +960,14 @@ public class Cruise implements ClientModInitializer {
         if(fallback>0)fallback--;
         if(refillDelay>0)refillDelay--;
         boolean wet=wetness.ready(p.isTouchingWaterOrRain(),riptide && wetAhead());
-        int trident=!airshow && !showLanding && riptide && wet && (fallback==0 || n==0)?flightTrident:-1;
+        int trident=!airshow && !showLanding && !circling && riptide && wet && (fallback==0 || n==0)?flightTrident:-1;
         if(n>0 && !charging && oldSlot<0 && verify==0 && findRocket(0,9)<0 && refillDelay==0){
             if(refill(c))return;
         }
-        if(low && (trident>=0 || Rules.restock(shop,usedShop,n,limit))){highRoute();return;}
-        if(trident<0 && !charging && Rules.restock(shop,usedShop,n,limit) && verify==0 && oldSlot<0){
+        // A hold shops early enough to still land on what is left if the shop fails.
+        int restockAt=circling?Math.max(limit,holdReserve()+4):limit;
+        if(low && (trident>=0 || Rules.restock(shop,usedShop,n,restockAt))){highRoute();return;}
+        if(trident<0 && !charging && Rules.restock(shop,usedShop,n,restockAt) && verify==0 && oldSlot<0){
             if(!room()){usedShop=true;notice("Shop skipped • inventory full");}
             else if(!shopClimb && p.getY()<height+12){
                 // Shop menus take a few seconds without rockets: gain some height to glide on first.
@@ -940,10 +979,12 @@ public class Cruise implements ClientModInitializer {
                 usedShop=true;phase=1;beginOrder(Shop.rockets(n));return;
             }
         }
-        float yaw=low?terrainYaw:Rules.heading(destX-p.getX(),destZ-p.getZ());
+        float yaw=low?terrainYaw:circling?holdYaw:Rules.heading(destX-p.getX(),destZ-p.getZ());
         float diff=MathHelper.wrapDegrees(yaw-p.getYaw());
-        boolean descending=!showLanding && riptide && trident<0 && n==0;
-        float pitch=Rules.flightPitch(p.getY(),height,descending);
+        boolean descending=!showLanding && !circling && riptide && trident<0 && n==0;
+        float pitch=circling?loiter.pitch(p.getY(),p.getVelocity().y,height):Rules.flightPitch(p.getY(),height,descending);
+        // How far off the heading a rocket may still fire: a circle always steers a little ahead of itself.
+        float slack=airshow && show.recovery>0?180:circling?30:12;
         if(airshow){
             var velocity=p.getVelocity();
             int floor=floorY(p.getBlockX(),p.getBlockZ());
@@ -960,11 +1001,15 @@ public class Cruise implements ClientModInitializer {
             if(ticks%10==1)p.sendMessage(Text.literal("§bAirshow • "+show.label+" §f• "+(p.getBlockY()-floor)+" m AGL • "+n+" rockets • "+key.getBoundKeyLocalizedText().getString()+" to land"),true);
             if(show.recovery>0 && velocity.y<0 && verify==0)cool=0;
             if(prepare==0 && (pitch>12 || show.returning && Math.abs(diff)>35))return;
+        }else if(circling){aimMouse.reset();steer(yaw,pitch,7,5);
         }else if(humanizer && !emergency && !charging && prepare==0 && !descending &&
                 (!low || (!terrainRoute.avoiding && height==cruiseY && Math.abs(diff)<8)) && d>40){
             mouseTurn(yaw,pitch);
         }else {aimMouse.reset();steer(yaw,pitch,4,3);}
-        if(!airshow && ticks%10==1){
+        if(circling && ticks%10==1){
+            p.sendMessage(Text.literal("§bHolding §f• X "+destX+" Z "+destZ+" • lap "+(loiter.laps()+1)+" • Y "+p.getBlockY()+" • "+n+" rockets • "+
+                (left<=pitDurability+50?"§6":"")+"Elytra "+left+"§f • "+key.getBoundKeyLocalizedText().getString()+" to land"),true);
+        }else if(!airshow && ticks%10==1){
             String remaining=eta.sample(d,System.nanoTime());
             p.sendMessage(Text.literal((trident>=0?"§bRiptide §f":turbo?"§6Turbo §f":"§bCruise §f")+Math.round(d)+" m • §bETA "+remaining+
                 "§f • Y "+p.getBlockY()+" • "+n+" rockets • "+(left<=pitDurability+50?"§6":"")+"Elytra "+left+"§f • "+key.getBoundKeyLocalizedText().getString()+" to stop"),true);
@@ -984,19 +1029,20 @@ public class Cruise implements ClientModInitializer {
         }
         if(prepare>0){
             if(inv.selectedSlot!=slot || !rocket(inv.getStack(slot)) || d<45 ||
-                Math.abs(diff)>(airshow&&show.recovery>0?180:12) || Math.abs(p.getPitch()-pitch)>6 || c.targetedEntity!=null ||
+                Math.abs(diff)>slack || Math.abs(p.getPitch()-pitch)>6 || c.targetedEntity!=null ||
                 c.crosshairTarget==null || c.crosshairTarget.getType()!=net.minecraft.util.hit.HitResult.Type.MISS){
                 prepare=0;restoreSlot();return;
             }
             if(--prepare==0){
                 shotSlot=slot;shotCount=inv.getStack(slot).getCount();
                 clickUse(c,false);
+                if(circling)loiter.fired();
             }
             return;
         }
         if(descending || refillDelay>0)return;
         if(verify>0){if(cool>0)cool--;return;}
-        if(--cool>0 || Math.abs(diff)>(airshow&&show.recovery>0?180:12) || Math.abs(p.getPitch()-pitch)>6 || d<45)return;
+        if(--cool>0 || Math.abs(diff)>slack || Math.abs(p.getPitch()-pitch)>6 || d<45)return;
         double speed=p.getVelocity().horizontalLength();
         boolean boost=Rules.boost(riptide,wet,trident,speed,d);
         if(boost){
@@ -1004,7 +1050,8 @@ public class Cruise implements ClientModInitializer {
             slot=trident;
         }else{
             if(airshow && show.recovery==0 && speed>1.2 && p.getY()>height-6)return;
-            if(!airshow && speed>Rules.coastSpeed(turbo) && (p.getY()>height-5 || speed>2.5))return;
+            if(circling && !loiter.wantsRocket(p.getVelocity().y))return;
+            if(!airshow && !circling && speed>Rules.coastSpeed(turbo) && (p.getY()>height-5 || speed>2.5))return;
             if(trident>=0 && d<=120 && speed>0.6)return;
             slot=inv.selectedSlot;
             if(!rocket(inv.getStack(slot)))for(slot=0;slot<9 && !rocket(inv.getStack(slot));slot++){}
@@ -1021,6 +1068,176 @@ public class Cruise implements ClientModInitializer {
         if(boost)clickUse(c,true);
         else prepare=3;
     }
+    // ---- Holding: circle a point until told to land (guidance in Loiter) ----
+    static KeyBinding holdKey;
+    /** Flying to, or circling, a hold point; destX and destZ are the point. Stays set through a pitstop. */
+    static boolean holding;
+    static int holdRadius=Loiter.USUAL;
+    /** Set once the flight circles. */
+    static Loiter loiter;
+    static float holdYaw;
+    /** The cruise or route a hold interrupted, to fly on with. */
+    static boolean heldFlight;
+    static List<Point> heldRoute=List.of();
+    static int heldLeg,heldX,heldZ;
+    static void clearHold(){holding=heldFlight=false;loiter=null;heldRoute=List.of();}
+    /** Holding, and not away for a pitstop or an emergency landing. */
+    static boolean holdFlying(){return active && holding && !emergency && !pitLanding();}
+    static boolean circling(){return loiter!=null && loiter.begun && holdFlying();}
+    static int holdReserve(){
+        int ground=floorY(destX,destZ);
+        return Loiter.reserve(mc().player.getY(),ground==Integer.MAX_VALUE?-64:ground);
+    }
+    /** Takes off if needed, flies to a, b and circles there. */
+    static void holdAt(int a,int b){
+        if(testMode){status="Turn off bailout test before holding";return;}
+        start(false,List.of(),0,true,a,b);
+        if(active)notice("Hold • X "+a+" Z "+b+" • radius "+holdRadius);
+    }
+    /** The hold key and /elyhold: circle here, or fly on with the flight this hold interrupted. */
+    static void holdHere(){
+        var p=mc().player;
+        if(p==null || mc().world==null)return;
+        if(!active){
+            holdAt(p.getBlockX(),p.getBlockZ());
+            if(!active)notice(status);
+            return;
+        }
+        if(circling()){
+            if(heldFlight)flyOn();else notice("Already holding • "+key.getBoundKeyLocalizedText().getString()+" to land");
+            return;
+        }
+        if(evac || evacLanding || airshow || showLanding || testMode || emergency || pitLanding() || retryPad || phase!=0 || stage!=Stage.ROUTE && stage!=Stage.CLIMB){
+            notice("Can't hold right now");return;
+        }
+        int need=holdReserve()+4;
+        if(count()<need && !p.isCreative()){notice("Holding needs "+need+" rockets, you have "+count());return;}
+        if(!holding){heldFlight=true;heldRoute=route;heldLeg=leg;heldX=destX;heldZ=destZ;}
+        route=List.of();leg=0;holding=true;loiter=null;
+        destX=p.getBlockX();destZ=p.getBlockZ();
+        turnToward();
+    }
+    /** Lets the flight settle on a changed destination. */
+    static void turnToward(){
+        release();
+        if(stage==Stage.ROUTE){restoreSlot();prepare=verify=0;}
+        terrainYaw=Float.NaN;
+        progress=ticks;best=distance();eta=new Eta();
+    }
+    /** The circle around the hold point, joined from where the player is. A low hold looks at what stands on it first. */
+    static Loiter circle(){
+        var p=mc().player;var v=p.getVelocity();
+        var next=new Loiter(destX+0.5,destZ+0.5,holdRadius,p.getX(),p.getZ(),v.x,v.z);
+        if(low)next.survey(Cruise::floorY);
+        return next;
+    }
+    /** Watches the hold each tick: starts the circle on arrival and ends it while there are rockets left to land. */
+    static boolean holdTick(){
+        if(!holdFlying())return false;
+        var p=mc().player;var v=p.getVelocity();
+        if(loiter==null || !loiter.begun){
+            if(!Loiter.reached(distance(),holdRadius))return false;
+            loiter=circle();loiter.begun=true;
+            String how=key.getBoundKeyLocalizedText().getString()+" to land";
+            if(heldFlight && !holdKey.isUnbound())how=holdKey.getBoundKeyLocalizedText().getString()+" to fly on, "+how;
+            notice("Holding • X "+destX+" Z "+destZ+" • "+how);
+        }
+        progress=ticks;best=distance();
+        holdYaw=loiter.heading(p.getX(),p.getZ(),v.x,v.z);
+        if(phase!=0)return false;
+        boolean canShop=shop && !usedShop && room();
+        if(!canShop && !p.isCreative() && count()<=holdReserve()){endHold("rockets low");return false;}
+        if(!low)return false;
+        // The whole circle every 5 seconds.
+        if(clock%4==0)loiter.refresh(Cruise::floorY);
+        int need=loiter.floor(cruiseY);
+        if(need<=p.getY()+1 || need<=height+3)return false;
+        overflight(need);
+        return true;
+    }
+    /** Stops circling and lands at the hold point. */
+    static void endHold(String why){
+        clearHold();
+        rejected.clear();redirects=failedPads=0;retryPad=false;
+        turnToward();
+        notice("Hold ended"+(why.isEmpty()?"":" • "+why)+" • landing at X "+destX+" Z "+destZ+" • "+key.getBoundKeyLocalizedText().getString()+" to cancel");
+    }
+    /** Continues the flight the hold interrupted. */
+    static void flyOn(){
+        route=heldRoute;leg=heldLeg;destX=heldX;destZ=heldZ;
+        clearHold();
+        turnToward();
+        notice("Flying on • X "+destX+" Z "+destZ);
+    }
+
+    // ---- Resuming a route that was stopped (choice of point and file format in Resume) ----
+    /** The last route flown that hasn't landed at its end yet. */
+    static Resume unfinished;
+    static int unfinishedSaved;
+    static final java.nio.file.Path unfinishedFile=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("elytra-cruise-unfinished-route.txt");
+    /** The server or world, and the dimension, a route belongs to. */
+    static String place(){
+        var c=mc();
+        var server=c.getCurrentServerEntry();
+        String host=server!=null?server.address:c.getServer()!=null?
+            "world "+c.getServer().getSavePath(net.minecraft.util.WorldSavePath.ROOT).toAbsolutePath().normalize().getFileName():"unknown";
+        return host+" "+mc().world.getRegistryKey();
+    }
+    static void loadUnfinished(){
+        try{unfinished=Resume.load(unfinishedFile);}
+        catch(java.io.IOException e){System.err.println("[Cruise] Unfinished route: "+e);}
+    }
+    static void rememberRoute(){
+        unfinished=new Resume(place(),leg,route.stream().map(p->new int[]{p.x,p.z}).toList());
+        saveUnfinished();
+    }
+    static void reachedLeg(){
+        if(unfinished==null)return;
+        unfinished=unfinished.at(leg);
+        // Often enough for a crash to lose little; stopping always saves.
+        if(clock-unfinishedSaved>=600)saveUnfinished();
+    }
+    static void saveUnfinished(){
+        if(unfinished==null)return;
+        unfinishedSaved=clock;
+        try{unfinished.save(unfinishedFile);}
+        catch(java.io.IOException e){System.err.println("[Cruise] Unfinished route: "+e);}
+    }
+    static void forgetRoute(){
+        unfinished=null;
+        try{java.nio.file.Files.deleteIfExists(unfinishedFile);}
+        catch(java.io.IOException e){System.err.println("[Cruise] Unfinished route: "+e);}
+    }
+    static boolean canResume(){return inGame() && unfinished!=null && unfinished.place().equals(Resume.clean(place()));}
+    /** Flies the unfinished route on from its nearest part that is left. */
+    static void resumeRoute(){
+        if(active || !inGame())return;
+        if(unfinished==null){status="No unfinished route.";return;}
+        if(!canResume()){status="The unfinished route is in another world or dimension.";return;}
+        if(testMode){status="Turn off bailout test before flying";return;}
+        var p=mc().player;
+        int from=unfinished.next(p.getX(),p.getZ());
+        start(false,unfinished.points().stream().map(a->new Point("",a[0],a[1])).toList(),from,false,x,z);
+        if(active)notice("Resuming route • "+(from+1)+"/"+route.size()+" • X "+destX+" Z "+destZ);
+    }
+
+    // ---- Flight settings kept between restarts (file format in Prefs) ----
+    static final java.nio.file.Path prefsFile=net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("elytra-cruise-flight.properties");
+    static Prefs prefs=Prefs.USUAL;
+    static void loadPrefs(){
+        try{prefs=Prefs.load(prefsFile);}
+        catch(java.io.IOException e){status="Couldn't load flight settings.";}
+        cruiseY=prefs.altitude();turbo=prefs.turbo();riptide=prefs.riptide();humanizer=prefs.humanize();
+        limit=prefs.restock();holdRadius=prefs.holdRadius();
+    }
+    /** Writes the settings if any changed. */
+    static void savePrefs(){
+        var now=new Prefs(cruiseY,turbo,riptide,humanizer,limit,holdRadius);
+        if(now.equals(prefs))return;
+        try{now.save(prefsFile);prefs=now;}
+        catch(java.io.IOException e){status="Couldn't save flight settings.";}
+    }
+
     // ---- Evacuation: escape a fight at once, far from enemies and hazards, then land (planning in Evac) ----
     static KeyBinding evacKey;
     /** Flying the escape; then landing with the normal landing logic, which falls back to escaping further. */
@@ -1060,6 +1277,7 @@ public class Cruise implements ClientModInitializer {
         var p=mc().player;
         evac=true;evacLanding=false;
         emergency=low=airshow=showLanding=testMode=simulatedEscape=hazard=false;
+        clearHold();
         route=List.of();leg=0;phase=prepare=verify=cool=0;flightTrident=-1;
         evacPilot.reset();evacHazards=new ArrayList<>();
         evacX=p.getX();evacZ=p.getZ();evacNeed=need;
@@ -1402,6 +1620,7 @@ public class Cruise implements ClientModInitializer {
     }
     /** Blocks left: to the current target, then along the rest of the route. */
     static double remaining(){
+        if(holding)return Double.POSITIVE_INFINITY;
         double d=distance();
         for(int i=leg+1;i<route.size();i++)d+=Math.hypot(route.get(i).x-route.get(i-1).x,route.get(i).z-route.get(i-1).z);
         return d;
@@ -1409,6 +1628,7 @@ public class Cruise implements ClientModInitializer {
     /** Sets the route aside so the flight resumes it after the pitstop. */
     static void savePlan(){
         if(pitPending)return;
+        loiter=null;
         pitPending=true;pitRoute=route;pitLeg=leg;pitDestX=destX;pitDestZ=destZ;
         route=List.of();leg=0;
     }
@@ -1682,7 +1902,9 @@ public class Cruise implements ClientModInitializer {
             stop("Pitstop • elytra at "+left+" • "+(!mends(wings)?"no Mending or spare":"out of bottles")+" • staying landed");return;
         }
         int need=(int)Math.max(3,Math.ceil((cruiseY-p.getY())/20));
-        if(count()<need && !p.isCreative()){stop("Pitstop • need "+need+" rockets to take off • staying landed");return;}
+        // A hold also has to be able to land again without another stop.
+        if(holding)need+=holdReserve()+4;
+        if(count()<need && !p.isCreative()){stop("Pitstop • need "+need+" rockets to "+(holding?"keep holding":"take off")+" • staying landed");return;}
         if(!clearLaunch()){stop("Pitstop done • no clear takeoff here • "+summary);return;}
         if(pitHunger>0 && p.getHungerManager().getFoodLevel()<=pitHunger){
             pitHungerOff=true;notice("Pitstop • no food • flying on hungry");
@@ -1955,6 +2177,38 @@ public class Cruise implements ClientModInitializer {
             line(g,"Bottles are bought only when none are left",139,MUTED);
         }
     }
+    static class HoldPanel extends Sheet {
+        final Panel parent;
+        /** Why a hold didn't start. */
+        String info="";
+        HoldPanel(Panel parent){super("Hold");this.parent=parent;}
+        void begin(int a,int b){holdAt(a,b);if(!active)info=status;}
+        protected void init(){
+            place(148);
+            addDrawableChild(new Choice(left,top+40,W,Loiter.MIN,Loiter.MAX,4,holdRadius,v->"Circle radius: "+v+" blocks",v->holdRadius=v))
+                .setTooltip(tip("How far from the spot to circle"));
+            var p=mc().player;
+            button(0,68,135,"Circle here","Take off if needed and circle above this spot",b->{if(p!=null)begin(p.getBlockX(),p.getBlockZ());});
+            int[] to=target();
+            var there=button(145,68,135,to==null?"At X / Z":"At X "+to[0]+"  Z "+to[1],"Fly to the X / Z target from the cruise panel and circle there",b->{if(to!=null)begin(to[0],to[1]);});
+            there.active=to!=null;
+            button(0,128,W,"Done",null,b->mc().setScreen(parent));
+        }
+        int[] target(){
+            try{
+                int a=Integer.parseInt(parent.savedX.trim()),d=Integer.parseInt(parent.savedZ.trim());
+                return Math.abs((long)a)>29999984 || Math.abs((long)d)>29999984?null:new int[]{a,d};
+            }catch(NumberFormatException e){return null;}
+        }
+        public void removed(){savePrefs();}
+        public void render(DrawContext g,int mx,int my,float delta){
+            super.render(g,mx,my,delta);
+            title(g,"HOLD");
+            line(g,"Circles at the cruise height until you press "+key.getBoundKeyLocalizedText().getString()+" to land",14,MUTED);
+            line(g,"About 3 rockets a minute • lands when they run low",94,MUTED);
+            line(g,info,108,WARN);
+        }
+    }
     static class AdvancedPanel extends Sheet {
         final Panel parent;
         AdvancedPanel(Panel parent){super("Advanced");this.parent=parent;}
@@ -2028,23 +2282,35 @@ public class Cruise implements ClientModInitializer {
             threshold=field(240,172,40,limit,"Rocket shop buys at or below this many rockets (1–999)");
             if(editing){east.setText(savedX);south.setText(savedZ);threshold.setText(savedLimit);editing=false;}
             // Start
-            button(0,222,135,"Start cruise","Take off, fly to the X / Z target and land there, with pitstops on the way as needed",b->{
+            button(0,222,68,"Start cruise","Take off, fly to the X / Z target and land there, with pitstops on the way as needed",b->{
                 try{
                     int a=Integer.parseInt(east.getText().trim()),d=Integer.parseInt(south.getText().trim()),t=Integer.parseInt(threshold.getText().trim());
                     if(Math.abs((long)a)>29999984 || Math.abs((long)d)>29999984 || t<1 || t>999)throw new NumberFormatException();
                     x=a;z=d;limit=t;start(false);
                 }catch(NumberFormatException e){status="Check X, Z and the restock amount (1–999).";}
             });
-            button(145,222,66,"Airshow","Aerobatics over this spot, then a landing near it",b->{
+            var again=button(74,222,46,"Resume",canResume()?
+                "Fly your last route on from the nearest part that is left ("+(unfinished.next(mc().player.getX(),mc().player.getZ())+1)+" of "+unfinished.points().size()+")":
+                "Flies a route on after it was stopped. No unfinished route here.",b->resumeRoute());
+            again.active=canResume();
+            button(126,222,36,"Hold","Circle a spot until you land with "+key.getBoundKeyLocalizedText().getString(),b->sub(new HoldPanel(this)));
+            button(168,222,50,"Airshow","Aerobatics over this spot, then a landing near it",b->{
                 try{int t=Integer.parseInt(threshold.getText().trim());if(t<1||t>999)throw new NumberFormatException();limit=t;start(true);}
                 catch(NumberFormatException e){status="Check the restock amount (1–999).";}
             });
-            button(215,222,65,"Advanced","Debug overlay and bailout tests",b->sub(new AdvancedPanel(this)));
+            button(224,222,56,"Advanced","Debug overlay and bailout tests",b->sub(new AdvancedPanel(this)));
             // Escape
             button(0,246,W,"§c§lEVACUATE","Escape a fight now: take off or boost, dodge obsidian, crystals, anchors and lone blocks, "+
                 "fly far from enemies, then land safely. Also /elyevac, or bind a key in Controls.",b->evacuate());
         }
-        public void removed(){if(!active && !editing){shop=false;testMode=false;}}
+        public void removed(){
+            if(!active && !editing){shop=false;testMode=false;}
+            if(threshold!=null)try{
+                int t=Integer.parseInt(threshold.getText().trim());
+                if(t>=1 && t<=999)limit=t;
+            }catch(NumberFormatException e){}
+            savePrefs();
+        }
         public void render(DrawContext g,int mx,int my,float delta){
             super.render(g,mx,my,delta);
             title(g,"ELYTRA CRUISE");

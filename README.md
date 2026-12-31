@@ -27,10 +27,12 @@ WARNING- THIS MOD IS MADE WITH THE USE OF AI. I DO NOT KNOW HOW TO CODE IN JAVA.
 |---|---|
 | 🗺️ **Flight plans** | Click waypoints or draw a path straight on Xaero's World Map. |
 | 💾 **Saved plans** | Save, cycle and reuse routes, stored per dimension in `config/elytra-cruise-plans`. |
+| ⏯️ **Resume route** | Stopped halfway? Fly on from the nearest part of the route that is left, even after a relog or restart. |
+| 🔄 **Hold** | Circle a spot until you say land - for scouting or waiting on a friend - on about 3 rockets a minute. |
 | 🛬 **Automatic landing** | Searches for a safe spot on dry land or still water, and climbs when the path needs it. |
 | 🆘 **Evacuation** | One command to escape a fight: takes off or boosts at once, dodges obsidian, end crystals, respawn anchors and lone blocks, flies far from enemies, then lands safely. |
 | 🚨 **Emergency landing** | Lands when elytra durability hits 40 and blocks a new launch. |
-| 🎚️ **Cruise panel** | Press <kbd>Q</kbd> to set cruise height from 100 to 700 (default 320). |
+| 🎚️ **Cruise panel** | Press <kbd>Q</kbd> to set cruise height from 100 to 700 (default 320). Height, Turbo, Riptide, Humanize, the restock amount and the hold radius are remembered between restarts. |
 | 🔍 **Debug view** | Overhead plot of the planner's search: rejected spots, options, predicted paths and target. |
 
 ## 🎮 Controls
@@ -48,6 +50,21 @@ With Xaero's World Map open:
 | <kbd>Q</kbd> | Open the cruise panel |
 
 The first point is the start; the last is the landing spot.
+
+### 🔄 Hold
+
+| Trigger | Action |
+|:---:|---|
+| **Hold** in the cruise panel | Circle here, or fly to the X / Z target and circle there; set the radius (48 to 200 blocks) |
+| `/elyhold` | Take off if needed and circle here |
+| Hold key | The same, and in the middle of a cruise or route it circles right there; press it again to fly on. Unbound by default - set it in Controls → Elytra Cruise |
+| <kbd>Q</kbd> or `/elyhold land` | Stop circling and land at the hold point |
+
+A hold climbs on one rocket and glides back down, so it drifts between the cruise height and about 50 blocks above it. With a cruise height below 320 it looks at what stands on the circle first and stays 12 blocks above it, as far as the chunks are loaded; where they aren't, it dodges and climbs like a low cruise. It lands by itself when only the rockets a safe landing needs are left, and it makes pitstops like any flight and then goes back to circling. Opening chat or a menu stops it, as it does any flight.
+
+### ⏯️ Resume
+
+**Resume** in the cruise panel or `/elyresume` flies the last unfinished route on. It continues with the point the flight was heading for, or a later one if you have moved much closer to that part of the route. It is offered only in the world or server and dimension the route was started in, and is forgotten once the route lands at its end.
 
 ### 🆘 Evacuation
 
@@ -75,7 +92,7 @@ Once it's 400+ blocks from where it started, with no enemy within 160 blocks, it
 
 ## ⚠️ Notes
 
-Landing and evacuation checks were tested with offline simulations, not live servers (evacuation: `source/tests/evac-sim-1.0.24.log`). A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
+Landing and evacuation checks were tested with offline simulations, not live servers (evacuation: `source/tests/evac-sim-1.0.24.log`). Holding and resuming were also flown in a singleplayer test world on 1.21.4, 26.2 and 26.3, but not on a live server. A route can still fail because of speed, lag, unloaded chunks or moving mobs — stay at the controls, especially when landing in water.
 
 ## 🔌 API for other mods
 
@@ -94,14 +111,14 @@ Call it on the client thread (tick events, client commands, screens, `MinecraftC
 
 | Area | Methods |
 |---|---|
-| Actions | `startCruise(x, z)`, `flyRoute(List<Waypoint>)`, `startAirshow()`, `endAirshow()`, `evacuate()`, `stop(note)` (each returns a `Result` with `ok()` and `message()`) |
-| State | `isActive()`, `mode()` (`IDLE`, `CRUISE`, `ROUTE`, `AIRSHOW`, `EVACUATION`, `PITSTOP`), `stage()`, `status()`, `destination()`, `route()`, `routeLeg()` |
+| Actions | `startCruise(x, z)`, `flyRoute(List<Waypoint>)`, `resumeRoute()`, `startHold(x, z)`, `holdHere()`, `continueFlight()`, `endHold()`, `startAirshow()`, `endAirshow()`, `evacuate()`, `stop(note)` (each returns a `Result` with `ok()` and `message()`) |
+| State | `isActive()`, `mode()` (`IDLE`, `CRUISE`, `ROUTE`, `HOLD`, `AIRSHOW`, `EVACUATION`, `PITSTOP`), `stage()`, `status()`, `destination()`, `route()`, `routeLeg()`, `canResumeRoute()` |
 | Events | `addListener(Listener)` / `removeListener` with `started(Mode)` and `stopped(String reason)` |
-| Flight settings | `cruiseAltitude` (100–700), `riptide`, `turbo`, `humanize`, `rocketShop`, `restockAt` (1–999), `debugOverlay`; altitude and Riptide can't change mid-flight |
+| Flight settings (saved, except `rocketShop` and `debugOverlay`) | `cruiseAltitude` (100–700), `riptide`, `turbo`, `humanize`, `restockAt` (1–999), `holdRadius` (48–200), `rocketShop`, `debugOverlay`; altitude and Riptide can't change mid-flight |
 | Friends (saved) | `friends`, `setFriends`, `addFriend`, `removeFriend`, `playerRetreat`, `disconnectAfterFailedLandings` |
 | Pitstops (saved) | `pitstopDurability` (60–300), `pitstopHunger` (0–14), `pitstopShop`, `pitstopBuyFood`, `pitstopBuyRockets`, `pitstopResume` |
 
-Actions refuse with a message (not in a world, already flying, not enough rockets, no clear launch…) rather than throwing; out-of-range arguments throw `IllegalArgumentException`. `evacuate()` takes over a running flight, like `/elyevac`.
+Actions refuse with a message (not in a world, already flying, not enough rockets, no clear launch…) rather than throwing; out-of-range arguments throw `IllegalArgumentException`. `evacuate()` takes over a running flight, like `/elyevac`. Resuming, holding and `Mode.HOLD` need 1.0.26 (`CruiseApi.API_VERSION` 2).
 
 ## 🛠️ Building
 

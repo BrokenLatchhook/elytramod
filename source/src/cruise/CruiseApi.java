@@ -5,7 +5,7 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Public API for other client mods: start, stop and watch cruises, routes, airshows and evacuations,
+ * Public API for other client mods: start, stop and watch cruises, routes, holds, airshows and evacuations,
  * and read or change Elytra Cruise's settings.
  *
  * <p>Elytra Cruise is client-side only. Before touching this class, check that it is installed:
@@ -26,7 +26,7 @@ public final class CruiseApi {
     private CruiseApi(){}
 
     /** Bumped when this API changes in a way callers can detect. */
-    public static final int API_VERSION=1;
+    public static final int API_VERSION=2;
     /** Minecraft's world border limit for X and Z. */
     public static final int MAX_COORDINATE=29999984;
     /** The most points a route may have, as in the map planner. */
@@ -40,6 +40,8 @@ public final class CruiseApi {
         CRUISE,
         /** Flying a multi-point route, then landing at the last point. */
         ROUTE,
+        /** Flying to a hold point or circling it, until told to land. Since API version 2. */
+        HOLD,
         /** Aerobatics over the start point, or landing after them. */
         AIRSHOW,
         /** Escaping a fight, or landing after the escape. */
@@ -65,8 +67,9 @@ public final class CruiseApi {
     /** Flight events. Every method has an empty default, so implement only what you need. */
     public interface Listener {
         /**
-         * A flight started: a cruise, route, airshow or evacuation. An evacuation can take over a flight that
+         * A flight started: a cruise, route, hold, airshow or evacuation. An evacuation can take over a flight that
          * is already running, so a second {@code started} may come without a {@code stopped} in between.
+         * Holding in the middle of a cruise or route sends no event; {@link #mode()} changes to HOLD and back.
          */
         default void started(Mode mode){}
         /** The flight ended, with the reason shown to the player (for example "Landed" or "Manual stop"). */
@@ -79,7 +82,7 @@ public final class CruiseApi {
 
     /** Whether Elytra Cruise has finished loading and the API can be used. */
     public static boolean isAvailable(){return ApiBridge.ready();}
-    /** Whether any flight is running (cruise, route, airshow, evacuation or pitstop). */
+    /** Whether any flight is running (cruise, route, hold, airshow, evacuation or pitstop). */
     public static boolean isActive(){check();return ApiBridge.active();}
     /** What Elytra Cruise is doing now. */
     public static Mode mode(){check();return ApiBridge.mode();}
@@ -127,6 +130,25 @@ public final class CruiseApi {
         }
         return result(ApiBridge.route(plan));
     }
+    /**
+     * Takes off (or continues a glide), flies to X / Z and circles there until {@link #endHold()}, a stop, or
+     * rockets run low, which lands it. Same as the panel's Hold. Since API version 2.
+     */
+    public static Result startHold(int x,int z){
+        check();
+        var target=new Waypoint(x,z);
+        return result(ApiBridge.hold(target.x(),target.z()));
+    }
+    /** Circles above the player's position, taking off if needed. In a cruise or route it interrupts it; see {@link #continueFlight()}. Since API version 2. */
+    public static Result holdHere(){check();return result(ApiBridge.holdHere());}
+    /** Stops circling and lands at the hold point, like pressing the cruise key while holding. Since API version 2. */
+    public static Result endHold(){check();return result(ApiBridge.endHold());}
+    /** Stops circling and flies on with the cruise or route {@link #holdHere()} interrupted. Since API version 2. */
+    public static Result continueFlight(){check();return result(ApiBridge.flyOn());}
+    /** Whether a route in this world and dimension was stopped before it landed at its end. Since API version 2. */
+    public static boolean canResumeRoute(){check();return ApiBridge.canResume();}
+    /** Flies the unfinished route on from the nearest part that is left. Same as the panel's Resume. Since API version 2. */
+    public static Result resumeRoute(){check();return result(ApiBridge.resume());}
     /** Aerobatics over the player's position, then a landing near it. Same as the panel's Airshow. */
     public static Result startAirshow(){check();return result(ApiBridge.airshow());}
     /** Ends a running airshow and lands near its start, like pressing the cruise key during one. */
@@ -151,7 +173,7 @@ public final class CruiseApi {
     }
     public static void removeListener(Listener listener){listeners.remove(listener);}
 
-    // ---- Flight settings (not saved; the panel resets them on restart like its own changes) ----
+    // ---- Flight settings (saved to config/elytra-cruise-flight.properties, except rocketShop and debugOverlay) ----
 
     /** Cruise height, 100 to 700 (default 320). Below 320 the flight follows terrain. */
     public static int cruiseAltitude(){check();return ApiBridge.cruiseAltitude();}
@@ -180,6 +202,10 @@ public final class CruiseApi {
     /** The rocket count at or below which the rocket shop buys, 1 to 999. */
     public static int restockAt(){check();return ApiBridge.restockAt();}
     public static void setRestockAt(int rockets){check();range("Restock amount",rockets,1,999);ApiBridge.setRestockAt(rockets);}
+    /** Blocks between a hold point and the circle around it, 48 to 200 (default 80). Since API version 2. */
+    public static int holdRadius(){check();return ApiBridge.holdRadius();}
+    /** Sets the circle radius for the next hold. Since API version 2. */
+    public static void setHoldRadius(int blocks){check();range("Hold radius",blocks,48,200);ApiBridge.setHoldRadius(blocks);}
     /** Whether the planner's debug overlay is drawn while flying. */
     public static boolean debugOverlay(){check();return ApiBridge.debugOverlay();}
     public static void setDebugOverlay(boolean on){check();ApiBridge.setDebugOverlay(on);}

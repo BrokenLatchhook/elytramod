@@ -1,0 +1,20 @@
+Holding (LoiterTest), 1.21.4 elytra physics. Open ground: 72 entries per line. Obstacles: towers up to Y 289, chunks loaded 96, 160 or 999 blocks around the player.
+Y 120 radius  48  off circle max 3.7 avg 0.5  Y 124 to 168  slowest 0.61  rockets/min 3.3  recoveries/min 0.0  laps in 4 min >= 14.8
+Y 120 radius  80  off circle max 3.9 avg 0.5  Y 124 to 168  slowest 0.65  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 9.3
+Y 120 radius 128  off circle max 3.6 avg 0.6  Y 124 to 168  slowest 0.66  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 5.9
+Y 120 radius 200  off circle max 3.0 avg 0.7  Y 124 to 168  slowest 0.66  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 3.8
+Y 320 radius  48  off circle max 3.7 avg 0.5  Y 324 to 368  slowest 0.61  rockets/min 3.3  recoveries/min 0.0  laps in 4 min >= 14.8
+Y 320 radius  80  off circle max 3.9 avg 0.5  Y 324 to 368  slowest 0.65  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 9.3
+Y 320 radius 128  off circle max 3.6 avg 0.6  Y 324 to 368  slowest 0.66  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 5.9
+Y 320 radius 200  off circle max 3.0 avg 0.7  Y 324 to 368  slowest 0.66  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 3.8
+Y 450 radius  48  off circle max 3.7 avg 0.5  Y 454 to 498  slowest 0.61  rockets/min 3.3  recoveries/min 0.0  laps in 4 min >= 14.8
+Y 450 radius  80  off circle max 3.9 avg 0.5  Y 454 to 498  slowest 0.65  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 9.3
+Y 450 radius 128  off circle max 3.6 avg 0.6  Y 454 to 498  slowest 0.66  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 5.9
+Y 450 radius 200  off circle max 3.0 avg 0.7  Y 454 to 498  slowest 0.66  rockets/min 3.2  recoveries/min 0.0  laps in 4 min >= 3.8
+Low holds among obstacles, seeds 0-699: clear 700, handed back for a blocked climb 0, hit before the hold 0, hit while holding 0, closest 5.3 blocks above terrain, rockets/min 3.2, climbs/min 0.0
+Low holds among obstacles, seeds 700-1399: clear 700, handed back for a blocked climb 0, hit before the hold 0, hit while holding 0, closest 1.4 blocks above terrain, rockets/min 3.2, climbs/min 0.0
+Low holds among obstacles, seeds 1400-2099: clear 700, handed back for a blocked climb 0, hit before the hold 0, hit while holding 0, closest 5.3 blocks above terrain, rockets/min 3.2, climbs/min 0.0
+Hold entry, reserve and radius checks passed
+Resume point checks passed
+Unfinished route file checks passed
+Flight settings file checks passed
