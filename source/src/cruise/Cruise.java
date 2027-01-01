@@ -61,7 +61,12 @@ public class Cruise implements ClientModInitializer {
         var c=mc();
         if(c.currentScreen==null)
             ((MouseClick)(Object)c.mouse).cruise$button(c.getWindow().getHandle(),1,GLFW.GLFW_RELEASE,0);
-        c.options.useKey.setPressed(false);
+        letGo(c.options.useKey);
+    }
+    /** Releases a key, also one set to toggle (26.x has that for Use): there only another press turns it off. */
+    static void letGo(KeyBinding k){
+        if(k.isPressed())k.setPressed(false);
+        if(k.isPressed())k.setPressed(true);
     }
     static Object world,pilot;
     static Vec3d last;
@@ -113,7 +118,7 @@ public class Cruise implements ClientModInitializer {
         oldSlot=-1;
     }
     static boolean tridentSafe(){
-        if(!riptide || airshow || showLanding || evacLanding)return true;
+        if(!riptide || airshow || showLanding || evacLanding || caving)return true;
         if(flightTrident<0)return false;
         var stack=mc().player.getInventory().getStack(flightTrident);
         return stack.isOf(Items.TRIDENT) && !Rules.lowTrident(stack.getMaxDamage()-stack.getDamage())
@@ -126,10 +131,13 @@ public class Cruise implements ClientModInitializer {
     static void clickUse(MinecraftClient c,boolean boost){
         var mouse=(MouseClick)(Object)c.mouse;
         long window=c.getWindow().getHandle();
+        // Toggled on already, the press would only turn it off.
+        letGo(c.options.useKey);
         mouse.cruise$button(window,1,GLFW.GLFW_PRESS,0);
         lastShot=clock;
         if(boost){charging=true;chargeTicks=0;return;}
         mouse.cruise$button(window,1,GLFW.GLFW_RELEASE,0);
+        letGo(c.options.useKey);
         verify=32;cool=Rules.interval(turbo);
     }
     /** Whether it will still be raining where the player is when a Riptide charge (10 ticks) ends. */
@@ -152,7 +160,13 @@ public class Cruise implements ClientModInitializer {
         if(p==null || p!=pilot || mc().world!=world || !p.isAlive()){
             stop("World or player changed");return;
         }
-        if(evac){evacPilot.reset();last=p.getPos();return;}
+        if(evac){evacPilot.reset();if(cave!=null)cave.forget();last=p.getPos();return;}
+        if(caving){
+            if(last.squaredDistanceTo(p.getPos())>24*24){stop("Teleport or unsafe position correction");return;}
+            cave.corrected();last=p.getPos();
+            if(cave.moved.size()>=15)stop("The server keeps moving you back • take control");
+            return;
+        }
         if(airshow){
             if(last.squaredDistanceTo(p.getPos())>24*24){stop("Airshow position changed");return;}
             if(p.getY()<show.ground+155)show.recovery=16;
@@ -191,7 +205,7 @@ public class Cruise implements ClientModInitializer {
     static void stop(String reason){
         if(evacRescue(reason))return;
         boolean wasActive=active;
-        evac=evacLanding=false;
+        evac=evacLanding=false;endCave();
         active=false;
         testMode=simulatedEscape=showLanding=false;
         jump(false);
@@ -237,7 +251,7 @@ public class Cruise implements ClientModInitializer {
         var p=mc().player;
         return Math.hypot(destX-p.getX(),destZ-p.getZ());
     }
-    enum Stage { JUMP, CLIMB, ROUTE, DESCEND, ESCAPE, DEPART, PITSTOP }
+    enum Stage { JUMP, CLIMB, ROUTE, DESCEND, ESCAPE, DEPART, PITSTOP, NETHER }
     static Stage stage=Stage.ROUTE;
     /** Always on: take off from the ground, and land at the destination. */
     static final boolean takeoff=true,land=true;
@@ -709,6 +723,8 @@ public class Cruise implements ClientModInitializer {
         var p=mc().player;
         airshow=exhibition;showLanding=simulatedEscape=false;testCycles=0;hazard=false;destX=toX;destZ=toZ;
         if(!route.isEmpty()){destX=route.get(leg).x;destZ=route.get(leg).z;}
+        caveTrip=false;
+        if(roofed()){startCave(hold,()->start(exhibition,plan,first,hold,toX,toZ));return;}
         int terrain=airshow?floorY(p.getBlockX(),p.getBlockZ()):0;
         if(airshow && (terrain==Integer.MAX_VALUE || terrain<=-64)){status="Airshow needs loaded terrain.";return;}
         show=airshow?new Rules.Show(p.getX(),p.getZ(),terrain):null;
@@ -783,7 +799,10 @@ public class Cruise implements ClientModInitializer {
         // ReplayMod also registers Q. Poll its rising edge during gameplay
         // when our binding is Q, even if another mod consumed the key event.
         boolean down=GLFW.glfwGetKey(c.getWindow().getHandle(),GLFW.GLFW_KEY_Q)==GLFW.GLFW_PRESS;
-        boolean pressed=down && !qDown && c.isWindowFocused() && key.matchesKey(GLFW.GLFW_KEY_Q,0);
+        // Not in chat or a menu, where it is just a letter: flights under the roof and evacuations go on there.
+        // The shop menus the mod itself opens are no place to type, and Q has to stop an order too.
+        boolean free=c.currentScreen==null || order!=null && c.currentScreen instanceof GenericContainerScreen;
+        boolean pressed=down && !qDown && free && c.isWindowFocused() && key.matchesKey(GLFW.GLFW_KEY_Q,0);
         qDown=down;
         while(key.wasPressed())pressed=true;
         boolean evacPressed=false;
@@ -797,16 +816,28 @@ public class Cruise implements ClientModInitializer {
             if(p!=null && c.currentScreen==null)c.setScreen(new Panel());
         }
         if(planning!=null && (c.currentScreen==null || c.currentScreen instanceof Panel))planning=null;
+        askNether(c);
+        scanCaves();
+        holdEdge(c);
         if(!active)return;
         if(p==null || p!=pilot || world!=c.world || dead()){stop("Player or world changed");return;}
         if(flight!=null)flight.tick(p.getX(),p.getZ(),p.isGliding(),count());
         if(evac){
             // Never let an unexpected error end an evacuation: log it and plan afresh next tick.
             try{evacTick(c);}
-            catch(RuntimeException|LinkageError e){System.err.println("[Cruise] Evacuation tick: "+e);evacPilot.reset();}
+            catch(RuntimeException|LinkageError e){System.err.println("[Cruise] Evacuation tick: "+e);evacPilot.reset();endCave();evacBlind=20;}
             return;
         }
-        if(stage==Stage.PITSTOP){last=p.getPos();reroute=false;service(c);return;}
+        if(stage==Stage.PITSTOP){last=p.getPos();reroute=false;if(caveSneak==0)service(c);return;}
+        if(caving){
+            // As with an evacuation, an error must not drop the player into the lava.
+            try{caveTick(c);caveFaults=0;}
+            catch(RuntimeException|LinkageError e){
+                System.err.println("[Cruise] Nether tick: "+e);
+                if(++caveFaults>40 || cave==null)stop("Nether mode failed • take control");else cave.forget();
+            }
+            return;
+        }
         var wings=p.getEquippedStack(EquipmentSlot.CHEST);
         int left=wings.getMaxDamage()-wings.getDamage();
         if(!wings.isOf(Items.ELYTRA) || left<=1){stop("No usable elytra • take control");return;}
@@ -1316,7 +1347,333 @@ public class Cruise implements ClientModInitializer {
     /** Called for the frame limit. */
     public static int frameCap(int usual){return Eco.cap(eco,away(),active,usual);}
     /** Whether to keep the pause menu, which would stop the flight, from opening because the player tabbed out. */
-    public static boolean keepFlying(){return active && (eco || alerts) && !mc().isWindowFocused();}
+    public static boolean keepFlying(){return active && (eco || alerts || caving || underRoof()) && !mc().isWindowFocused();}
+
+    // ---- Nether mode: flying through the caves under the Nether's bedrock roof ----
+    /** The mode, off again after a restart, and whether the player confirmed the warning. */
+    static boolean nether,netherSure;
+    static boolean inNether(){var w=mc().world;return w!=null && (w.getRegistryKey().toString().contains("the_nether") || w.getDimension().hasCeiling());}
+    static boolean onRoof(){return inNether() && mc().player!=null && mc().player.getY()>=127;}
+    static boolean underRoof(){return inNether() && !onRoof();}
+    /** Under the roof, and there is one: a Nether without it, or a shaft through it, is open sky. */
+    static boolean roofed(){
+        if(!underRoof())return false;
+        int top=floorY(mc().player.getBlockX(),mc().player.getBlockZ());
+        // With the mode on, a lower ceiling counts as well.
+        return top>=127 || nether && top>mc().player.getBlockY()+1;
+    }
+    /** The flight goes through the caves; cave flies it (game-free, see CaveFlight). */
+    static boolean caving;
+    /** The trip goes through the caves, also during its pitstops. */
+    static boolean caveTrip;
+    static{Glide.together=false;}
+    static CaveFlight cave;
+    static CavePlanner cavePlanner;
+    static final CaveMap caveMap=new CaveMap();
+    static Object caveWorld;
+    static int caveTurn,caveFaults,caveScreen,caveLava;
+    /** The player knows that the flight lands early. */
+    static boolean caveTold;
+    static final Map<net.minecraft.block.BlockState,Integer> caveKinds=new IdentityHashMap<>();
+    /** What to start once the player has confirmed the warning. */
+    static Runnable netherAsk;
+    static void askNether(MinecraftClient c){
+        var go=netherAsk;netherAsk=null;
+        if(go==null || active || c.player==null)return;
+        if(c.currentScreen instanceof Panel panel)panel.sub(new NetherWarning(panel,go));
+        else c.setScreen(new NetherWarning(null,go));
+    }
+    /** Reads a chunk below the roof into the cave map. */
+    static void scanCave(int cx,int cz){
+        var w=mc().world;var piece=new CaveMap.Piece();
+        var all=w.getChunkManager().getWorldChunk(cx,cz).getSectionArray();
+        int low=w.getBottomY()>>4;var none=net.minecraft.world.EmptyBlockView.INSTANCE;
+        for(int s=0;s<8;s++){
+            var part=s-low<0 || s-low>=all.length?null:all[s-low];
+            if(part==null || part.isEmpty())continue;
+            net.minecraft.block.BlockState same=null;int kind=0;
+            for(int y=0;y<16;y++)for(int b=0;b<16;b++)for(int a=0;a<16;a++){
+                var state=part.getBlockState(a,y,b);
+                if(state!=same){
+                    same=state;var known=caveKinds.get(state);
+                    if(known==null){
+                        // A block of another mod may not like to be asked outside a world: keep clear of it.
+                        try{
+                            known=CaveMap.kind(net.minecraft.registry.Registries.BLOCK.getId(state.getBlock()).getPath(),
+                                state.isFullCube(none,BlockPos.ORIGIN),!state.getBlock().hasDynamicBounds() && state.getCollisionShape(none,BlockPos.ORIGIN).isEmpty(),
+                                !state.getFluidState().isEmpty()) | (state.exceedsCube()?4:0);
+                        }catch(RuntimeException|LinkageError e){known=1;}
+                        caveKinds.put(state,known);
+                    }
+                    kind=known;
+                }
+                if(kind!=0)piece.add(a,s*16+y,b,kind);
+            }
+        }
+        caveMap.put(cx,cz,piece);
+    }
+    /** isChunkLoaded is always true on the client, where missing chunks look like open air. */
+    static boolean loaded(int cx,int cz){return mc().world.getChunkManager().getWorldChunk(cx,cz)!=null;}
+    /** Keeps the cave map up to date: two new chunks a tick, nearest first, and the ones around the player again and again. */
+    static void scanCaves(){
+        if(mc().world!=caveWorld){caveMap.clear();caveWorld=mc().world;}
+        if(mc().player==null || !underRoof() || !nether && !caving && !evac)return;
+        int cx=mc().player.getBlockX()>>4,cz=mc().player.getBlockZ()>>4,fresh=0;
+        for(int r=0;r<=12 && fresh<2;r++)for(int a=-r;a<=r && fresh<2;a++)for(int b=-r;b<=r && fresh<2;b+=Math.abs(a)==r?1:2*r)
+            if(!caveMap.known(cx+a,cz+b) && loaded(cx+a,cz+b)){scanCave(cx+a,cz+b);fresh++;}
+        // Lava flows, ghasts dig and players build: look again around the player, and along the way in turns.
+        int turn=caveTurn++,a=cx+turn/2%9%3-1,b=cz+turn/2%9/3-1;
+        var way=cave==null?null:cave.way;
+        if(turn%2==1 && way!=null){
+            int i=Math.min(way.size()-1,cave.at+turn/2%7*8);
+            a=(int)Math.floor(way.x()[i])>>4;b=(int)Math.floor(way.z()[i])>>4;
+        }
+        if(loaded(a,b))scanCave(a,b);
+        if(turn%200==0)caveMap.forget(cx,cz,24);
+    }
+    static void endCave(){
+        caving=false;cave=null;
+        if(cavePlanner!=null){cavePlanner.close();cavePlanner=null;}
+    }
+    /** Checks before a flight under the roof, in place of the ones for the open sky; ask: starts it again. */
+    static void startCave(boolean hold,Runnable ask){
+        var p=mc().player;
+        if(airshow){airshow=false;status="No airshow under the Nether roof.";return;}
+        if(hold){status="Holding doesn't work under the Nether roof.";return;}
+        if(testMode){status="Turn off bailout test before flying";return;}
+        if(!nether){status="Under the Nether roof: turn on Nether mode first.";return;}
+        if(!netherSure){status="Confirm the Nether mode warning first.";netherAsk=ask;return;}
+        if(pitstop && !mc().options.useKey.matchesMouse(1)){status="Bind Use Item to right-click first.";return;}
+        if(!p.isGliding() && !p.isOnGround()){status="Stand on the ground or glide to start.";return;}
+        if(p.isInLava() || p.isTouchingWater()){status="Step onto dry ground before takeoff.";return;}
+        if(p.isOnGround() && besidePortal()){status="Step away from the portal first.";return;}
+        double far=remaining();
+        if(route.isEmpty() && far<=32){status="Already within 32 blocks.";return;}
+        // About 130 blocks to a rocket, and the way is rarely straight.
+        int need=Math.min(48,(int)Math.ceil(far/70)+6);
+        if(count()<(p.isCreative()?1:need)){status="Bring at least "+need+" rockets for this under the roof.";return;}
+        var wings=p.getEquippedStack(EquipmentSlot.CHEST);
+        if(!wings.isOf(Items.ELYTRA) || wings.getMaxDamage()-wings.getDamage()<=CAVE_WINGS+20){status="Need more than "+(CAVE_WINGS+20)+" elytra durability.";return;}
+        pilot=p;world=mc().world;
+        pitPending=pitAway=pitHungerOff=relocating=false;pitRoute=List.of();pitCount=0;order=null;
+        beginCave();
+        if(!route.isEmpty())rememberRoute();
+        active=true;
+        begun(route.isEmpty()?"Nether cruise":"Nether route");
+        mc().setScreen(null);
+        if(shop)notice("Rocket shop is off under the roof");
+        ApiBridge.started();
+    }
+    static boolean besidePortal(){
+        var p=mc().player;
+        for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int y=0;y<2;y++)
+            if(mc().world.getBlockState(new BlockPos(p.getBlockX()+a,p.getBlockY()+y,p.getBlockZ()+b)).isOf(Blocks.NETHER_PORTAL))return true;
+        return false;
+    }
+    /** Elytra durability at which a flight under the roof comes down: about a minute of gliding. */
+    static final int CAVE_WINGS=60;
+    /** Flies from here to destX, destZ through the caves. */
+    static void beginCave(){
+        var p=mc().player;
+        endEdge();
+        endCave();
+        release();jump(false);
+        emergency=low=obstacleClimb=hazard=reroute=launching=leveling=false;clearHold();
+        phase=prepare=verify=cool=retries=ticks=progress=0;yawRate=pitchRate=0;flightTrident=-1;usedShop=true;
+        rejected.clear();redirects=failedPads=0;retryPad=false;
+        rocketSlot=findRocket(0,9);refillDelay=0;
+        last=p.getPos();best=distance();height=returnY=p.getY();
+        caveFaults=caveScreen=caveLava=caveHands=caveBusy=caveSwaps=evacSwap=0;caveTold=false;
+        cavePlanner=new CavePlanner(caveMap);
+        cave=newCave(destX+.5,destZ+.5);
+        cave.land=leg+1>=route.size();
+        caving=caveTrip=true;stage=Stage.NETHER;
+        scanNear();
+        status="Flying under the Nether roof";
+    }
+    /** Enough of the surroundings to plan with at once. */
+    static void scanNear(){
+        int cx=mc().player.getBlockX()>>4,cz=mc().player.getBlockZ()>>4;
+        for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++)if(loaded(cx+a,cz+b) && !caveMap.known(cx+a,cz+b))scanCave(cx+a,cz+b);
+    }
+    static CaveFlight newCave(double toX,double toZ){
+        var f=new CaveFlight(caveMap,cavePlanner,toX,toZ);
+        f.patience=8_000_000;
+        // What the last flight learned about this server's rockets still holds.
+        f.soon=caveSoon;f.late=caveLate;f.spare=caveSpare;
+        return f;
+    }
+    static int caveSoon=2,caveLate=6,caveSpare=CaveFlight.SPARE,caveHands,caveBusy,caveSwaps;
+    /** Replaces a planner that got stuck. */
+    static void watchPlanner(){
+        caveBusy=cavePlanner.busy()?caveBusy+1:0;
+        if(caveBusy<200)return;
+        cavePlanner.close();cavePlanner=new CavePlanner(caveMap);cave.planner=cavePlanner;caveBusy=0;
+    }
+    static void caveTick(MinecraftClient c){
+        var p=c.player;
+        // Paused in singleplayer: the world stands still, and so does the flight.
+        if(c.isPaused())return;
+        if(last.squaredDistanceTo(p.getPos())>24*24){stop("Unexpected position change");return;}
+        last=p.getPos();reroute=false;ticks++;
+        if(c.currentScreen!=null){
+            // As in an evacuation: a menu gets three seconds, but the flight goes on.
+            if(++caveScreen>=60){
+                caveScreen=0;
+                // Tells the server too, which puts a stack left on the cursor back: with one there no rockets can be moved up.
+                p.closeHandledScreen();
+                notice("Closed the screen to keep flying");
+            }
+        }else caveScreen=0;
+        if(p.isInLava()){
+            // The wings stay open in lava, and a rocket pulls the player out.
+            var out=cave.swim(body(),p.isGliding(),caveRocket(count()));
+            yawRate=0;pitchRate=out.pitchRate();applyTurn();jump(true);
+            if(out.fire()){c.interactionManager.interactItem(p,net.minecraft.util.Hand.MAIN_HAND);lastShot=clock;}
+            if(++caveLava==1)notice("In lava • climbing out");
+            if(caveLava>100)stop("In lava • take control");
+            return;
+        }
+        caveLava=0;
+        var wings=p.getEquippedStack(EquipmentSlot.CHEST);
+        int left=wings.isOf(Items.ELYTRA)?wings.getMaxDamage()-wings.getDamage():0;
+        // A spare one goes on in the air, before a pitstop would be due: every landing here is a risk.
+        int worn=pitstop?Math.max(CAVE_WINGS+10,pitDurability):CAVE_WINGS;
+        if(left>worn && caveSwaps>0){caveSwaps=0;notice("Swapped in a spare elytra");}
+        // At the limit anything clearly better than the worn one will do.
+        boolean swapping=left<=worn && caveWings(c,left,left<=CAVE_WINGS?Math.min(worn,left+20):worn);
+        if(left<=CAVE_WINGS && !swapping){
+            if(left<=1){stop("No usable elytra • take control");return;}
+            if(!emergency){
+                if(pitstop && !evacLanding)savePlan();
+                emergency=true;route=List.of();leg=0;cave.again=false;cave.comeDown("Elytra low");caveTold=true;
+                notice("Elytra "+left+" • emergency landing");focus(false);alert("Emergency landing","Elytra durability is down to "+left);
+            }
+        }
+        if(pitstop && !swapping && !pitLanding() && !evacLanding && !emergency && pitCount<5){
+            // Caves make the way about half as long again.
+            String why=Pitstop.due(left,worn,p.getHungerManager().getFoodLevel(),pitHungerOff?0:pitHunger,remaining()*1.6);
+            if(why!=null){landForPitstop(why);cave.again=true;cave.comeDown(why);caveTold=true;}
+        }
+        int n=p.isCreative()?999:count();
+        if(evacLanding && ticks%10==5 && n>4 && p.isGliding()){
+            // Still followed: on with the escape.
+            descent.padX=p.getBlockX();descent.padY=p.getBlockY();descent.padZ=p.getBlockZ();
+            if(stranger()){stop("Non-friend close by");return;}
+        }
+        boolean ready=!handsOff() && caveRocket(n);
+        cave.life=rockets(89).ticks();cave.turbo=turbo;cave.every=away()?20:10;
+        watchPlanner();
+        var step=cave.tick(body(),p.isOnGround(),p.isGliding(),yawRate,pitchRate,n,ready);
+        caveSoon=cave.soon;caveLate=cave.late;caveSpare=cave.spare;
+        if(cave.anywhere && !caveTold){
+            caveTold=true;
+            notice(cave.trouble+" • landing at the nearest good spot");alert("Landing early",cave.trouble);
+        }
+        if(cave.phase==CaveFlight.Phase.DONE){caveLanded();return;}
+        if(cave.phase==CaveFlight.Phase.FAILED){stop(cave.trouble+(cave.better!=null || !cave.trouble.startsWith("No ")?"":" • move to a more open spot"));return;}
+        yawRate=step.yawRate();pitchRate=step.pitchRate();applyTurn();
+        jump(step.jump());
+        if(step.fire()){
+            // Straight item use: walls are often in reach, where a click would place the rocket.
+            c.interactionManager.interactItem(p,net.minecraft.util.Hand.MAIN_HAND);lastShot=clock;
+        }
+        if(cave.passed && !cave.anywhere && leg+1<route.size()){
+            int off=(int)Math.round(distance());if(off>64)notice("Flight plan • point "+(leg+1)+" is out of reach • passed it at "+off+" blocks");
+            Point next=route.get(++leg);
+            destX=next.x;destZ=next.z;best=distance();eta=new Eta();reachedLeg();
+            cave.retarget(destX+.5,destZ+.5,leg+1>=route.size());
+            notice("Flight plan • "+(leg+1)+"/"+route.size()+" • X "+destX+" Z "+destZ);
+        }
+        if(Trace.on)traceCave();
+        if(ticks%10==1)p.sendMessage(Text.literal("§cNether §f• "+(cave.phase==CaveFlight.Phase.LIFT?"taking off":cave.anywhere?"landing":Math.round(distance())+" m")+
+            " • Y "+p.getBlockY()+" • "+count()+" rockets • "+(left<=pitDurability+50?"§6":"")+"Elytra "+left+"§f • "+key.getBoundKeyLocalizedText().getString()+" to stop"),true);
+    }
+    static void traceCave(){
+        var p=mc().player;var way=cave.way;
+        Trace.begin(p.getX(),p.getZ(),120,false);Trace.origin(p.getX(),p.getY(),p.getZ());
+        if(way!=null)for(int i=cave.at;i<Math.min(way.size(),cave.at+60);i+=3)Trace.point(way.x()[i],way.y()[i],way.z()[i],1,1,true);
+    }
+    /** Puts on a spare elytra in the air when one is clearly better. True while the wings are taken care of. */
+    static boolean caveWings(MinecraftClient c,int left,int worn){
+        if(evacSwap>0){evacSwap--;return true;}
+        // Cursed to stay on, or refused by the server.
+        if(caveSwaps>=4)return false;
+        var p=c.player;int s=spare();
+        if(s<0 || p.getInventory().getStack(s).getMaxDamage()-p.getInventory().getStack(s).getDamage()<=worn)return false;
+        var h=p.playerScreenHandler;
+        if(p.currentScreenHandler!=h || !h.getCursorStack().isEmpty())return left>20;
+        caveSwaps++;
+        if(s>=9){c.interactionManager.clickSlot(h.syncId,s,Rules.refillTarget(emptyHotbar(),-1),SlotActionType.SWAP,p);evacSwap=2;return true;}
+        // Slot 6 of the player's own inventory screen is the chest armor slot.
+        c.interactionManager.clickSlot(h.syncId,6,s,SlotActionType.SWAP,p);
+        evacSwap=2;
+        return true;
+    }
+    /** Hands off while the player eats, drinks or picks another slot, unless a rocket is needed right now. */
+    static boolean handsOff(){
+        var p=mc().player;
+        if(p.isUsingItem() || mc().options.useKey.isPressed() || oldSlot>=0 && p.getInventory().selectedSlot!=slot)caveHands=Math.min(caveHands+1,45);else caveHands=0;
+        return caveHands>0 && caveHands<45 && !cave.needs;
+    }
+    /** Keeps a rocket in hand; false while none is ready. */
+    static boolean caveRocket(int n){
+        var inv=mc().player.getInventory();
+        if(refillDelay>0)refillDelay--;
+        int hot=findRocket(0,9);
+        if(hot<0){if(refillDelay==0 && n>0)refill(mc());return false;}
+        handRockets(hot);
+        return true;
+    }
+    static void handRockets(int hot){
+        var inv=mc().player.getInventory();
+        if(oldSlot<0)oldSlot=inv.selectedSlot;
+        slot=rocketSlot=hot;
+        // Still held down for food, the Use button would now set off a rocket every four ticks.
+        if(inv.selectedSlot!=hot)letGo(mc().options.useKey);
+        inv.selectedSlot=hot;
+    }
+    /**
+     * Ticks to go on sneaking after a landing: until the server has shut the wings, the player slides on over the
+     * ground, and a sneaking player stops at an edge.
+     */
+    static int caveSneak;
+    /** A screen was open meanwhile: closing it may bring a toggled sneak back. */
+    static boolean sneakBack;
+    static void holdEdge(MinecraftClient c){
+        var key=c.options.sneakKey;
+        // With sneaking set to toggle, a press turns it on and the next one off.
+        boolean toggles=c.options.getSneakToggled().getValue();
+        if(caveSneak<=0){
+            if(sneakBack && c.currentScreen==null){sneakBack=false;if(toggles && key.isPressed())key.setPressed(true);}
+            return;
+        }
+        var p=c.player;
+        boolean on=--caveSneak>0 && p!=null && !p.isInLava();
+        if(!on)caveSneak=0;
+        // With the nose still up from the landing it would lift off again, and nothing holds it at an edge then.
+        else if(p.isGliding() && p.getPitch()<10){yawRate=0;pitchRate=Math.min(40,10-p.getPitch());applyTurn();pitchRate=0;}
+        if(toggles && c.currentScreen!=null)sneakBack=true;
+        if(key.isPressed()!=on)key.setPressed(toggles || on);
+        // The player may hold it down themself by now.
+        if(!on && !toggles && c.currentScreen==null)KeyBinding.updatePressedStates();
+    }
+    /** A new flight needs its nose and the sneak key for itself. */
+    static void endEdge(){if(caveSneak>0){caveSneak=1;holdEdge(mc());}}
+    static void caveLanded(){
+        if(!mc().options.sneakKey.isPressed()){caveSneak=20;holdEdge(mc());}
+        String trouble=cave.trouble;boolean early=cave.anywhere;
+        endCave();
+        // Far from the target the route isn't done, whatever the reason.
+        int off=(int)Math.round(distance());boolean far=!early && off>64;
+        if(!early && !far && !emergency && !pitLanding() && !evacLanding && !route.isEmpty() && leg+1>=route.size())forgetRoute();
+        if(evacLanding)stop("Evacuated and landed");
+        // Short of the target it matters more to say so than to eat first.
+        else if(pitLanding() || pitstop && serviceDue() && (emergency || !early && !far))beginService(!pitPending);
+        else if(early && !trouble.isEmpty())stop("Landed early • "+trouble);
+        else if(far)stop("Landed "+off+" blocks short • no good way closer");
+        else stop("Landed");
+    }
 
     // ---- Evacuation: escape a fight at once, far from enemies and hazards, then land (planning in Evac) ----
     static KeyBinding evacKey;
@@ -1356,14 +1713,15 @@ public class Cruise implements ClientModInitializer {
     }
     static void beginEvac(double need){
         var p=mc().player;
+        endEdge();
         evac=true;evacLanding=false;
         emergency=low=airshow=showLanding=testMode=simulatedEscape=hazard=false;
         clearHold();
         route=List.of();leg=0;phase=prepare=verify=cool=0;flightTrident=-1;
         evacPilot.reset();evacHazards=new ArrayList<>();
         evacX=p.getX();evacZ=p.getZ();evacNeed=need;
-        evacTicks=evacAir=evacLaunch=evacScreen=evacSwap=0;
-        evacNether=mc().world.getRegistryKey().toString().contains("the_nether");
+        evacTicks=evacAir=evacLaunch=evacScreen=evacSwap=evacBlind=evacTurns=0;
+        evacNether=inNether();endCave();
         evacTop=Evac.targetY(p.getY(),evacNether);
         var v=p.getVelocity();
         evacAway=Math.hypot(v.x,v.z)>0.2?Rules.heading(v.x,v.z):p.getYaw();
@@ -1421,12 +1779,14 @@ public class Cruise implements ClientModInitializer {
     }
     static void evacTick(MinecraftClient c){
         var p=c.player;
+        if(c.isPaused())return;
         evacTicks++;last=p.getPos();reroute=false;
         if(c.currentScreen!=null){
             // A menu blocks clicks: give the player three seconds, then close it and keep flying.
             if(++evacScreen>=60){
                 evacScreen=0;
-                if(p.currentScreenHandler!=p.playerScreenHandler)p.closeHandledScreen();else c.setScreen(null);
+                // Tells the server too, which puts a stack left on the cursor back: with one there no rockets can be moved up.
+                p.closeHandledScreen();
                 notice("Evacuation • closed the screen to keep flying");
             }
         }else evacScreen=0;
@@ -1434,11 +1794,13 @@ public class Cruise implements ClientModInitializer {
         if(!evacWings(c))return;
         if(p.isOnGround() || p.isTouchingWater() || !p.isGliding()){evacLift(c);return;}
         evacLaunch=0;jump(false);evacAir++;
-        evacFly(c);
+        if(!evacCave(c))evacFly(c);
+        if(!evac)return;
         double far=Math.hypot(p.getX()-evacX,p.getZ()-evacZ);
         if(evacTicks%10==1)p.sendMessage(Text.literal("§cEvacuating §f• "+Math.round(far)+" m • Y "+p.getBlockY()+
             (Double.isFinite(evacEnemy)?" • enemy "+Math.round(evacEnemy)+" m":"")+" • "+count()+" rockets • "+key.getBoundKeyLocalizedText().getString()+" to stop"),true);
-        if(Evac.done(far,evacEnemy,evacMob,p.getY(),evacTop,evacTicks,evacNeed))evacLand();
+        // Under the roof there may be no way up to the usual height.
+        if(Evac.done(far,evacEnemy,evacMob,underRoof()?evacTop:p.getY(),evacTop,evacTicks,evacNeed))evacLand();
     }
     /** Wear a working elytra: swap the best one in from the inventory when needed (also over a chestplate). */
     static boolean evacWings(MinecraftClient c){
@@ -1481,6 +1843,41 @@ public class Cruise implements ClientModInitializer {
         if(evacLaunch>200 && evacLaunch%100==0){evacAway+=90;notice("Evacuation • takeoff blocked • trying another direction");}
         jump(evacLaunch%2==0);
     }
+    static float evacCaveYaw;static int evacCaveSet,evacBlind,evacTurns;
+    /** Under the roof the cave pilot flies the escape: it knows the way round. False where it can't. */
+    static boolean evacCave(MinecraftClient c){
+        var p=c.player;int cx=p.getBlockX()>>4,cz=p.getBlockZ()>>4;
+        // Next to explosives the usual pilot keeps its distance from them.
+        boolean fresh=cave==null;
+        if(evacBlind>0)evacBlind--;else if(fresh && underRoof())scanNear();
+        if(evacBlind>0 || !underRoof() || !evacHazards.isEmpty() || !caveMap.known(cx,cz)){if(!fresh)endCave();return false;}
+        if(fresh){cavePlanner=new CavePlanner(caveMap);caveBusy=caveHands=0;}
+        boolean safe=evacEnemy>=160 && evacMob>=40;
+        // At the far point, but still followed: on to the next one.
+        if(fresh || cave.passed && !safe || evacTicks-evacCaveSet>=100 && Math.abs(MathHelper.wrapDegrees(evacAway-evacCaveYaw))>50){
+            evacCaveYaw=evacAway;evacCaveSet=evacTicks;
+            // Where one direction was a dead end, try others.
+            double out=Math.toRadians(evacAway+evacTurns*75),x=p.getX()-Math.sin(out)*(evacNeed+150),z=p.getZ()+Math.cos(out)*(evacNeed+150);
+            if(fresh){cave=newCave(x,z);cave.reserve=0;}
+            cave.retarget(x,z,false);
+        }
+        boolean ready=(p.isInLava() || !handsOff()) && evacRocket();
+        if(p.isInLava()){
+            var out=cave.swim(body(),true,ready);
+            yawRate=0;pitchRate=out.pitchRate();applyTurn();jump(true);
+            if(out.fire())evacFire(c);
+            return true;
+        }
+        cave.life=rockets(89).ticks();cave.turbo=true;watchPlanner();
+        var step=cave.tick(body(),false,true,yawRate,pitchRate,p.isCreative()?999:count(),ready);
+        caveSoon=cave.soon;caveLate=cave.late;caveSpare=cave.spare;
+        yawRate=step.yawRate();pitchRate=step.pitchRate();applyTurn();
+        if(step.fire()){c.interactionManager.interactItem(p,net.minecraft.util.Hand.MAIN_HAND);lastShot=clock;}
+        // Nothing left to fly with, or nowhere to go: land, but not beside an enemy while there is another way to try.
+        if(cave.anywhere && !safe && cave.duds<2 && count()>0 && evacTurns<4){evacTurns++;endCave();}
+        else if(cave.anywhere || cave.passed && safe)evacLand();
+        return true;
+    }
     static void evacFly(MinecraftClient c){
         var p=c.player;
         float want=Evac.pitch(p.getY(),evacTop,evacAir);
@@ -1501,9 +1898,7 @@ public class Cruise implements ClientModInitializer {
             if(!refill(mc()) && evacTicks%100==1)notice(count()==0?"Evacuation • out of rockets • gliding on":"Evacuation • can't reach rockets");
             return false;
         }
-        if(oldSlot<0)oldSlot=inv.selectedSlot;
-        slot=rocketSlot=hot;
-        inv.selectedSlot=hot;
+        handRockets(hot);
         return true;
     }
     /** Fires the selected rocket: a normal right-click into open air, else straight item use, which no block or entity in view can intercept. */
@@ -1519,6 +1914,14 @@ public class Cruise implements ClientModInitializer {
     static void evacLand(){
         var p=mc().player;
         int far=(int)Math.round(Math.hypot(p.getX()-evacX,p.getZ()-evacZ));
+        if(evacNether && underRoof()){
+            evac=false;evacLanding=true;
+            restoreSlot();destX=p.getBlockX();destZ=p.getBlockZ();route=List.of();leg=0;
+            beginCave();cave.comeDown("Evacuated");caveTold=true;
+            notice("Evacuated "+far+" blocks • landing");
+            alert("Evacuated",far+" blocks away • landing now");
+            return;
+        }
         if(evacNether){stop("Evacuated "+far+" blocks • no auto-landing in the Nether • take control");return;}
         evac=false;evacLanding=true;
         release();restoreSlot();jump(false);
@@ -1799,12 +2202,15 @@ public class Cruise implements ClientModInitializer {
     static void tap(){
         var c=mc();var mouse=(MouseClick)(Object)c.mouse;
         long window=c.getWindow().getHandle();
+        letGo(c.options.useKey);
         mouse.cruise$button(window,1,GLFW.GLFW_PRESS,0);
         mouse.cruise$button(window,1,GLFW.GLFW_RELEASE,0);
+        letGo(c.options.useKey);
     }
     /** Holds Use (eating); release() lets go. */
     static void hold(){
         var c=mc();
+        letGo(c.options.useKey);
         ((MouseClick)(Object)c.mouse).cruise$button(c.getWindow().getHandle(),1,GLFW.GLFW_PRESS,0);
         charging=true;chargeTicks=0;
     }
@@ -1831,6 +2237,15 @@ public class Cruise implements ClientModInitializer {
         int left=wings.isOf(Items.ELYTRA)?wings.getMaxDamage()-wings.getDamage():0;
         // About 30 durability for the climb, 200 blocks and the landing, above the 40 that forces an emergency landing.
         if(left<=70){stop("Pitstop • "+why+" • elytra too worn to move • take control");return;}
+        if(caveTrip && underRoof()){
+            if(left<=CAVE_WINGS+20 || count()<8 && !p.isCreative()){stop("Pitstop • "+why+" • can't move from here • take control");return;}
+            pitAway=true;
+            float out=awayYaw();
+            destX=(int)Math.round(p.getX()-Math.sin(Math.toRadians(out))*150);destZ=(int)Math.round(p.getZ()+Math.cos(Math.toRadians(out))*150);
+            beginCave();cave.land=cave.again=true;
+            notice("Pitstop • "+why+" • moving 150 blocks");
+            return;
+        }
         int need=(int)Math.ceil((Math.max(336,p.getY()+48)-p.getY())/20)+6;
         if(count()<need && !p.isCreative()){stop("Pitstop • "+why+" • need "+need+" rockets to move • take control");return;}
         if(p.isTouchingWater() || !clearLaunch()){stop("Pitstop • "+why+" • no clear takeoff • take control");return;}
@@ -1986,11 +2401,12 @@ public class Cruise implements ClientModInitializer {
         if(!wings.isOf(Items.ELYTRA) || !Pitstop.airworthy(left,pitDurability,wings.getMaxDamage())){
             stop("Pitstop • elytra at "+left+" • "+(!mends(wings)?"no Mending or spare":"out of bottles")+" • staying landed");return;
         }
-        int need=(int)Math.max(3,Math.ceil((cruiseY-p.getY())/20));
+        boolean caves=caveTrip && underRoof();
+        int need=caves?8:(int)Math.max(3,Math.ceil((cruiseY-p.getY())/20));
         // A hold also has to be able to land again without another stop.
         if(holding)need+=holdReserve()+4;
         if(count()<need && !p.isCreative()){stop("Pitstop • need "+need+" rockets to "+(holding?"keep holding":"take off")+" • staying landed");return;}
-        if(!clearLaunch()){stop("Pitstop done • no clear takeoff here • "+summary);return;}
+        if(!caves && !clearLaunch()){stop("Pitstop done • no clear takeoff here • "+summary);return;}
         if(pitHunger>0 && p.getHungerManager().getFoodLevel()<=pitHunger){
             pitHungerOff=true;notice("Pitstop • no food • flying on hungry");
         }
@@ -2000,6 +2416,11 @@ public class Cruise implements ClientModInitializer {
     static void relaunch(String summary){
         var p=mc().player;
         route=pitRoute;leg=pitLeg;destX=pitDestX;destZ=pitDestZ;pitPending=false;pitRoute=List.of();
+        if(caveTrip && underRoof()){
+            eta=new Eta();beginCave();
+            notice("Pitstop done • "+summary+" • taking off");alert("Pitstop done","Taking off • "+summary);
+            return;
+        }
         emergency=false;low=cruiseY<320;terrainRoute=new LowRoute(cruiseY);terrainYaw=Float.NaN;
         obstacleClimb=false;aimMouse.reset();
         flightTrident=riptide?riptideSlot():-1;
@@ -2323,6 +2744,42 @@ public class Cruise implements ClientModInitializer {
             if(testMode)line(g,"Test loops • low settings risk impact",174,WARN);
         }
     }
+    /** The big red warning before flying under the Nether roof. */
+    static class NetherWarning extends Sheet {
+        final Panel parent;
+        /** The flight waiting for the answer, or null. */
+        final Runnable go;
+        NetherWarning(Panel parent,Runnable go){super("Nether mode warning");this.parent=parent;this.go=go;}
+        protected void init(){
+            place(200);
+            button(0,176,135,"Cancel","Leave Nether mode off",b->{nether=netherSure=false;mc().setScreen(parent);});
+            button(145,176,135,go!=null?"§c§lFly anyway":"§c§lTurn on anyway","Fly under the roof at your own risk",b->{
+                nether=netherSure=true;mc().setScreen(parent);
+                if(go!=null){go.run();if(!active)notice(status);}
+            });
+        }
+        public void render(DrawContext g,int mx,int my,float delta){
+            super.render(g,mx,my,delta);
+            int from=top-4,to=top+168;
+            g.fill(0,from,width,to,0xe0480000);
+            g.fill(0,from,width,from+3,RED);g.fill(0,to-3,width,to,RED);
+            big(g,"⚠ DANGER ⚠",top+10,4);
+            big(g,roofed()?"You are UNDER the Nether roof":"You are not on the Nether roof",top+54,1.5f);
+            line(g,"It flies through caves, over lava and past ghasts.",80,0xffffffff);
+            line(g,"One crash can kill you and burn everything you carry.",94,0xffffffff);
+            line(g,"Safer: fly on top of the roof, at Y 128 or higher.",114,WARN);
+            line(g,"Under it, stay at the controls. Leave valuables home.",128,WARN);
+            line(g,"Drink fire resistance before you start.",142,WARN);
+        }
+        /** Red text in the middle, a number of times the normal size. */
+        void big(DrawContext g,String text,int y,float size){
+            var m=g.getMatrices();
+            m.push();m.translate(width/2f,y,0);m.scale(size,size,1);
+            g.drawCenteredTextWithShadow(textRenderer,text,0,0,RED);
+            m.pop();
+        }
+        static final int RED=0xffff3030;
+    }
     static class LogPanel extends Sheet {
         static final int ROWS=5;
         final Screen parent;
@@ -2378,6 +2835,14 @@ public class Cruise implements ClientModInitializer {
             var point=points.get(index);
             east.setText(""+point.x);south.setText(""+point.z);
         }
+        void launch(){
+            try{
+                int a=Integer.parseInt(east.getText().trim()),d=Integer.parseInt(south.getText().trim()),t=Integer.parseInt(threshold.getText().trim());
+                if(Math.abs((long)a)>29999984 || Math.abs((long)d)>29999984 || t<1 || t>999)throw new NumberFormatException();
+                x=a;z=d;limit=t;
+                start(false);
+            }catch(NumberFormatException e){status="Check X, Z and the restock amount (1–999).";}
+        }
         /** Opens a settings screen, keeping what was typed here. */
         void sub(Screen next){
             savedX=east.getText();savedZ=south.getText();savedLimit=threshold.getText();editing=true;
@@ -2403,8 +2868,12 @@ public class Cruise implements ClientModInitializer {
                 .setTooltip(tip("Cruise height. Below Y 320 it follows terrain and climbs over obstacles."));
             button(145,86,135,modeLabel(),"Rockets only, or Riptide trident boosts in rain and water with rockets as backup",
                 b->{riptide=!riptide;b.setMessage(Text.literal(modeLabel()));});
-            toggle(0,110,135,"Turbo","Fire rockets more often for more speed",()->turbo,()->turbo=!turbo);
-            toggle(145,110,135,"Humanize","Turn with mouse-like motion while cruising",()->humanizer,()->{humanizer=!humanizer;aimMouse.reset();});
+            toggle(0,110,89,"Turbo","Fire rockets more often for more speed",()->turbo,()->turbo=!turbo);
+            toggle(95,110,90,"Humanize","Turn with mouse-like motion while cruising",()->humanizer,()->{humanizer=!humanizer;aimMouse.reset();});
+            button(191,110,89,onOff("Nether",nether),"Nether mode: fly through the caves under the Nether roof. On top of the roof flights work without it. Turns off when you close the game.",b->{
+                if(!nether && !onRoof()){sub(new NetherWarning(this,null));return;}
+                nether=!nether;netherSure=false;b.setMessage(Text.literal(onOff("Nether",nether)));
+            });
             // Landing & supplies
             button(0,148,135,onOff("Friends",playerRetreat),"Player retreat and trusted players",b->sub(new FriendsPanel(this)));
             button(145,148,135,"Pitstop settings","When to land for a pitstop, and what to buy with /shop",b->sub(new PitstopPanel(this)));
@@ -2412,13 +2881,7 @@ public class Cruise implements ClientModInitializer {
             threshold=field(240,172,40,limit,"Rocket shop buys at or below this many rockets (1–999)");
             if(editing){east.setText(savedX);south.setText(savedZ);threshold.setText(savedLimit);editing=false;}
             // Start
-            button(0,222,68,"Start cruise","Take off, fly to the X / Z target and land there, with pitstops on the way as needed",b->{
-                try{
-                    int a=Integer.parseInt(east.getText().trim()),d=Integer.parseInt(south.getText().trim()),t=Integer.parseInt(threshold.getText().trim());
-                    if(Math.abs((long)a)>29999984 || Math.abs((long)d)>29999984 || t<1 || t>999)throw new NumberFormatException();
-                    x=a;z=d;limit=t;start(false);
-                }catch(NumberFormatException e){status="Check X, Z and the restock amount (1–999).";}
-            });
+            button(0,222,68,"Start cruise","Take off, fly to the X / Z target and land there, with pitstops on the way as needed",b->launch());
             var again=button(74,222,46,"Resume",canResume()?
                 "Fly your last route on from the nearest part that is left ("+(unfinished.next(mc().player.getX(),mc().player.getZ())+1)+" of "+unfinished.points().size()+")":
                 "Flies a route on after it was stopped. No unfinished route here.",b->resumeRoute());

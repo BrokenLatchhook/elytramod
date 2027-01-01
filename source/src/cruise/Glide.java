@@ -37,6 +37,13 @@ final class Glide {
     /** Velocity heading in the game's yaw convention. */
     float course(){return speed()<1e-4?yaw:Rules.heading(vx,vz);}
 
+    /** The game drops tiny speeds before each tick: axis by axis in 1.21.4, sideways ones together in 26.x. */
+    static boolean together;
+    void settle(){
+        if(together){if(vx*vx+vz*vz<9e-6)vx=vz=0;}
+        else{if(Math.abs(vx)<0.003)vx=0;if(Math.abs(vz)<0.003)vz=0;}
+        if(Math.abs(vy)<0.003)vy=0;
+    }
     /** One tick of gliding acceleration and drag, before the move. */
     void accelerate(){
         if(vy>-0.5)fall=1;

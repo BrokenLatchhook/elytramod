@@ -88,7 +88,7 @@ public final class CruiseApi {
     public static Mode mode(){check();return ApiBridge.mode();}
     /**
      * The internal flight stage, for display or logging: JUMP, CLIMB, ROUTE, DESCEND, ESCAPE, DEPART,
-     * PITSTOP, EVACUATE, or IDLE. Not a stable contract; use {@link #mode()} for logic.
+     * PITSTOP, NETHER (under the Nether roof), EVACUATE, or IDLE. Not a stable contract; use {@link #mode()} for logic.
      */
     public static String stage(){check();return ApiBridge.stage();}
     /** The latest status line, as shown at the bottom of the cruise panel. */

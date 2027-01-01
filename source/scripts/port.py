@@ -12,7 +12,7 @@ f.write_text(json.dumps(j))
 f=r/'assets/cruise/lang/en_us.json'
 f.write_text(f.read_text().replace('category.cruise','key.category.cruise.controls'))
 src=Path('src/cruise')
-for name in ['Shop.java','Pitstop.java','Threat.java','Eta.java','Rules.java','Nav.java','Plans.java','Corridor.java','LowRoute.java','MouseAim.java','Trace.java','Glide.java','Ground.java','Foresight.java','Pads.java','Descent.java','Evac.java','Loiter.java','Prefs.java','Resume.java','FlightLog.java','Notify.java','Eco.java','CruiseApi.java','ApiBridge.java']:shutil.copy(src/name,d/name)
+for name in ['Shop.java','Pitstop.java','Threat.java','Eta.java','Rules.java','Nav.java','Plans.java','Corridor.java','LowRoute.java','MouseAim.java','Trace.java','Glide.java','Ground.java','Foresight.java','Pads.java','Descent.java','Evac.java','CaveMap.java','CavePath.java','CaveFlight.java','CavePlanner.java','Loiter.java','Prefs.java','Resume.java','FlightLog.java','Notify.java','Eco.java','CruiseApi.java','ApiBridge.java']:shutil.copy(src/name,d/name)
 (d/'Correction.java').write_text((src/'Correction.java').read_text().replace('client.network.ClientPlayNetworkHandler','client.multiplayer.ClientPacketListener').replace('ClientPlayNetworkHandler','ClientPacketListener').replace('method_11157','handleMovePlayer'))
 (d/'MouseClick.java').write_text((src/'MouseClick.java').read_text().replace('client.Mouse;', 'client.MouseHandler;').replace('Mouse.class','MouseHandler.class').replace('method_1601','onButton').replace('int button,int action,int mods','net.minecraft.client.input.MouseButtonInfo button,int action'))
 camera=(src/'ViewMotion.java').read_text().replace('net.minecraft.client.render.Camera','net.minecraft.client.Camera').replace('method_19325','setRotation').replace('camera.isThirdPerson()', 'camera.isDetached()').replace('camera.getFocusedEntity()', 'camera.entity()').replace('camera.getLastTickDelta()', 'cruise$partial')
@@ -51,6 +51,22 @@ import net.minecraft.client.input.MouseButtonInfo;
 import com.mojang.blaze3d.platform.InputConstants;
 '''+s[s.index('import org.lwjgl'):]
 for pair in """MinecraftClient Minecraft
+g.getMatrices() g.pose()
+part.isEmpty() part.hasOnlyAir()
+.getChunkManager().getWorldChunk( .getChunkSource().getChunkNow(
+.exceedsCube() .hasLargeCollisionShape()
+.hasDynamicBounds() .hasDynamicShape()
+net.minecraft.world.EmptyBlockView net.minecraft.world.level.EmptyBlockGetter
+BlockPos.ORIGIN BlockPos.ZERO
+Glide.together=false Glide.together=true
+.getSectionArray() .getSections()
+.getBottomY() .getMinY()
+.getDimension() .dimensionType()
+.isFullCube( .isCollisionShapeFullBlock(
+net.minecraft.block.BlockState net.minecraft.world.level.block.state.BlockState
+net.minecraft.registry.Registries.BLOCK.getId( net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(
+m.push();m.translate(width/2f,y,0);m.scale(size,size,1); m.pushMatrix();m.translate(width/2f,y);m.scale(size,size);
+m.pop(); m.popMatrix();
 net.minecraft.client.gui.screen.DeathScreen net.minecraft.client.gui.screens.DeathScreen
 KeyBinding KeyMapping
 .getPlayers() .players()
@@ -84,6 +100,8 @@ net.minecraft.enchantment net.minecraft.world.item.enchantment
 ,1,GLFW.GLFW_PRESS,0 ,new MouseButtonInfo(InputConstants.MOUSE_BUTTON_RIGHT,0),GLFW.GLFW_PRESS
 .currentScreen .gui.screen()
 .useKey .keyUse
+.getSneakToggled().getValue() .toggleCrouch().get()
+.updatePressedStates() .setAll()
 .sneakKey .keyShift
 .setPressed( .setDown(
 .isPressed() .isDown()

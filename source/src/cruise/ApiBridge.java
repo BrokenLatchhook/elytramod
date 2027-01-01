@@ -68,6 +68,7 @@ public final class ApiBridge {
         if(busy!=null)return busy;
         Cruise.testMode=false;
         Cruise.start(airshow,plan);
+        Cruise.netherAsk=null;
         return Cruise.active?ok(what):fail(Cruise.status);
     }
     public static String[] cruise(int x,int z){
@@ -116,6 +117,7 @@ public final class ApiBridge {
         if(busy!=null)return busy;
         Cruise.testMode=false;
         Cruise.resumeRoute();
+        Cruise.netherAsk=null;
         return Cruise.active?ok("Resuming route"):fail(Cruise.status);
     }
     public static String[] evacuate(){

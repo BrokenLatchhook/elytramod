@@ -62,7 +62,7 @@ final class Evac {
 
     /** Height to climb to: above build-height clutter in the Overworld and End, under the roof in the Nether. */
     static double targetY(double y,boolean nether){
-        if(nether)return y<120?118:y+16;
+        if(nether)return y<127?118:y+16;
         return Math.max(320,Math.min(y+40,400));
     }
     /** The pitch to hold: a steep climb out first, a climb to the target, then level flight. */
